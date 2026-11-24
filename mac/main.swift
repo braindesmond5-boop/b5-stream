@@ -52,6 +52,33 @@ private func resolveNodeExecutable() -> String? {
 // MARK: - Fast Hardware JPEG Encoder
 
 private let sharedCIContext = CIContext(options: [.useSoftwareRenderer: false])
+private let sharedSRGBColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+// Fast GPU-direct CIImage -> JPEG encoder (skips CGImage CPU readback & CGContext copy)
+private func encodeCIImageToBase64JPEG(_ ciImage: CIImage, maxWidth: Int, quality: CGFloat) -> (String, Int, Int)? {
+    let extent = ciImage.extent
+    let origW = Int(extent.width)
+    let origH = Int(extent.height)
+    if origW <= 0 || origH <= 0 { return nil }
+
+    var img = ciImage
+    var outW = origW
+    var outH = origH
+    if origW > maxWidth {
+        let scale = CGFloat(maxWidth) / CGFloat(origW)
+        outW = max(2, Int(CGFloat(origW) * scale))
+        outH = max(2, Int(CGFloat(origH) * scale))
+        img = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+    }
+
+    let opts: [CIImageRepresentationOption: Any] = [
+        CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): quality
+    ]
+    guard let data = sharedCIContext.jpegRepresentation(of: img, colorSpace: sharedSRGBColorSpace, options: opts) else {
+        return nil
+    }
+    return (data.base64EncodedString(), outW, outH)
+}
 
 private func encodeCGImageToBase64JPEG(_ image: CGImage, maxWidth: Int, quality: CGFloat) -> (String, Int, Int)? {
     var target = image
@@ -260,8 +287,7 @@ private final class NativeCameraCapture: NSObject, AVCaptureVideoDataOutputSampl
             lastPushTime = now
 
             let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-            guard let cgImg = sharedCIContext.createCGImage(ciImage, from: ciImage.extent),
-                  let (b64, w, h) = encodeCGImageToBase64JPEG(cgImg, maxWidth: maxWidth, quality: 0.82) else {
+            guard let (b64, w, h) = encodeCIImageToBase64JPEG(ciImage, maxWidth: maxWidth, quality: 0.65) else {
                 inFlight = false
                 return
             }
@@ -424,8 +450,8 @@ private final class NativeAudioCapture: NSObject, AVCaptureAudioDataOutputSample
                 return
             }
 
-            // Emit ~40 ms chunks (~25 IPC messages/sec) for ultra-low overhead + snappy metering
-            let chunkFrames = max(512, currentSampleRate / 25)
+            // Emit ~50 ms chunks (~20 IPC messages/sec) for lower main-thread overhead + snappy metering
+            let chunkFrames = max(512, currentSampleRate / 20)
             guard pcmAccum.count >= chunkFrames else { return }
 
             var sumSq: Double = 0

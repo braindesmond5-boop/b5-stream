@@ -308,6 +308,7 @@ export class Compositor {
 
     this.ftbAlpha = 0;
     this._lastFtbAt = 0;
+    this._lastMediaSyncAt = 0;
     this.running = false;
     this.rafId = null;
     this.lastFrameAt = 0;
@@ -796,9 +797,11 @@ export class Compositor {
         }
       }
       this.cleanupMediaElements();
+      this._lastMediaSyncAt = 0;
     }
     if (state) {
       if (state.activeScene && state.activeScene !== this.lastScene) {
+        this._lastMediaSyncAt = 0;
         const style = state.transition || "fade";
         if (style !== "cut") {
           this.outgoingSceneId = this.lastScene;
@@ -876,8 +879,11 @@ export class Compositor {
       return;
     }
 
-    // Sync active-scene audio/playlists & pause inactive scenes before drawing
-    this.syncActiveSceneMedia();
+    // Sync active-scene audio/playlists & pause inactive scenes (throttled instead of allocating Sets 30x/sec)
+    if (now - this._lastMediaSyncAt >= 500 || this._lastMediaSyncAt === 0) {
+      this._lastMediaSyncAt = now;
+      this.syncActiveSceneMedia();
+    }
 
     const activeScene = this.findScene(this.state.activeScene);
 
@@ -1048,10 +1054,11 @@ export class Compositor {
       const lx = -pw / 2;
       const ly = -ph / 2;
 
+      const needsClip = radius > 0.5 || tr.rotation || tr.x !== 0 || tr.y !== 0 || tr.w !== 1 || tr.h !== 1;
       if (radius > 0.5) {
         roundRect(ctx, lx, ly, pw, ph, radius);
         ctx.clip();
-      } else {
+      } else if (needsClip) {
         ctx.beginPath();
         ctx.rect(lx, ly, pw, ph);
         ctx.clip();
@@ -1068,13 +1075,16 @@ export class Compositor {
 
       switch (src.type) {
         case "camera": {
-          const nf = this.getNativeCameraFrame(src.deviceId);
+          // Prefer zero-copy GPU <video> (getUserMedia) first; fall back to native JPEG bridge frame
+          const vid = this.getCameraVideo(src.deviceId);
           let ok = false;
-          if (nf?.img && nf.width > 0) {
-            ok = drawMediaWithEffects(nf.img, nf.width, nf.height);
+          if (vid && vid.readyState >= 2 && vid.videoWidth > 0) {
+            ok = drawMediaWithEffects(vid, vid.videoWidth, vid.videoHeight);
           } else {
-            const vid = this.getCameraVideo(src.deviceId);
-            ok = vid && vid.readyState >= 2 && vid.videoWidth > 0 && drawMediaWithEffects(vid, vid.videoWidth, vid.videoHeight);
+            const nf = this.getNativeCameraFrame(src.deviceId);
+            if (nf?.img && nf.width > 0) {
+              ok = drawMediaWithEffects(nf.img, nf.width, nf.height);
+            }
           }
           if (!ok && (tr.w < 0.95 || tr.h < 0.95)) {
             this._drawLayerPlaceholder(ctx, lx, ly, pw, ph, s, src.name || "Camera", "");

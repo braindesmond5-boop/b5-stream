@@ -875,15 +875,22 @@ setInterval(() => {
 
 // ==================== LED AUDIO METERS & DSP BADGES ====================
 const meterEls = {};
+const meterPrevState = {};
+let cachedDspBadgeBtns = null;
 
 function updateDspBadges() {
-  document.querySelectorAll("[data-dsp-ch]").forEach((btn) => {
+  if (!cachedDspBadgeBtns) {
+    cachedDspBadgeBtns = Array.from(document.querySelectorAll("[data-dsp-ch]"));
+  }
+  for (const btn of cachedDspBadgeBtns) {
     const ch = btn.dataset.dspCh;
     const active = mixer.hasActiveDsp(ch);
     const tel = mixer.getChannelTelemetry(ch);
-    btn.classList.toggle("active", active && !tel.ducking);
-    btn.classList.toggle("ducking", Boolean(tel.ducking));
-  });
+    const wantActive = active && !tel.ducking;
+    const wantDuck = Boolean(tel.ducking);
+    if (btn.classList.contains("active") !== wantActive) btn.classList.toggle("active", wantActive);
+    if (btn.classList.contains("ducking") !== wantDuck) btn.classList.toggle("ducking", wantDuck);
+  }
   document.querySelectorAll("[data-mon-ch]").forEach((btn) => {
     const ch = btn.dataset.monCh;
     if (ch === "master") {
@@ -928,26 +935,37 @@ function initLedMeters() {
     meterEls[id] = rows;
   });
 
+  let meterTick = 0;
   setInterval(() => {
     if (document.hidden) return;
+    meterTick += 1;
     MIXER_CHANNELS.forEach((id) => {
       const { level, peak } = mixer.getMeter(id);
       const rows = meterEls[id];
+      const prev = meterPrevState[id] || (meterPrevState[id] = [
+        { lit: -1, peak: -1 },
+        { lit: -1, peak: -1 }
+      ]);
       for (let c = 0; c < 2; c++) {
         const jitter = level > 0.02 ? (c === 1 ? 0.96 : 1) : 1;
         const litCount = Math.round(level * jitter * LED_COUNT);
         const peakIdx = peak > 0.02 ? Math.min(LED_COUNT - 1, Math.floor(peak * jitter * LED_COUNT)) : -1;
+        if (prev[c].lit === litCount && prev[c].peak === peakIdx) continue;
+        prev[c].lit = litCount;
+        prev[c].peak = peakIdx;
         const segs = rows[c];
         for (let i = 0; i < LED_COUNT; i++) {
           const seg = segs[i];
-          seg.classList.toggle("on", i < litCount);
-          seg.classList.toggle("peak", i === peakIdx && peakIdx >= litCount);
+          const isOn = i < litCount;
+          const isPk = i === peakIdx && peakIdx >= litCount;
+          if (seg.classList.contains("on") !== isOn) seg.classList.toggle("on", isOn);
+          if (seg.classList.contains("peak") !== isPk) seg.classList.toggle("peak", isPk);
         }
       }
     });
-    updateDspBadges();
+    if (meterTick % 3 === 0) updateDspBadges();
     dspInspector.refreshTelemetry();
-    syncMonitorEmptyStates();
+    if (meterTick % 6 === 0) syncMonitorEmptyStates();
     if (drawerOpen) {
       const fill = $("settingsMicMeterFill");
       const dbEl = $("settingsMicMeterDb");
@@ -1083,26 +1101,161 @@ async function refreshDevices({ quiet = false, kind = null, skipPrompt = false }
   }
 }
 
+async function waitForVideoFrames(vid, timeoutMs = 1800) {
+  if (vid.readyState >= 2 && vid.videoWidth > 0) return true;
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      vid.removeEventListener("loadeddata", check);
+      vid.removeEventListener("playing", check);
+      resolve(ok);
+    };
+    const check = () => {
+      if (vid.readyState >= 2 && vid.videoWidth > 0) done(true);
+    };
+    const timer = setTimeout(() => done(vid.readyState >= 2 && vid.videoWidth > 0), timeoutMs);
+    vid.addEventListener("loadeddata", check);
+    vid.addEventListener("playing", check);
+  });
+}
+
+async function tryZeroCopyWebRtcCamera(key, p) {
+  if (!navigator.mediaDevices?.getUserMedia) return null;
+
+  // Map saved AVFoundation uniqueID -> WebKit deviceId using hardware label so FaceTime / USB cams match cleanly
+  const targetLabel = (
+    availableCams.find((c) => c.deviceId === key)?.label ||
+    nativeDeviceHints.cameras.find((c) => c.uniqueID === key)?.name ||
+    ""
+  ).trim().toLowerCase();
+
+  let matchedWebId = "";
+  let webVideoDevs = [];
+  if (navigator.mediaDevices.enumerateDevices) {
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      webVideoDevs = devs.filter((d) => d.kind === "videoinput");
+      const exact = webVideoDevs.find((d) => d.deviceId && d.deviceId === key);
+      const byLabel = !exact && targetLabel
+        ? webVideoDevs.find((d) => d.label && d.label.trim().toLowerCase() === targetLabel)
+        : null;
+      matchedWebId = exact?.deviceId || byLabel?.deviceId || "";
+    } catch { /* proceed */ }
+  }
+
+  const videoConstraint = {
+    width: { ideal: p.width },
+    height: { ideal: p.height },
+    frameRate: { ideal: p.fps }
+  };
+  if (matchedWebId) {
+    videoConstraint.deviceId = { exact: matchedWebId };
+  } else if (key !== "__default__" && webVideoDevs.length > 1 && webVideoDevs.some((d) => d.label)) {
+    // Labels are visible and requested camera isn't exposed to WebKit (e.g. AVFoundation-only virtual/muxed device)
+    return null;
+  }
+
+  let stream = null;
+  try {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false });
+    } catch {
+      if (matchedWebId) return null;
+      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    }
+
+    const track = stream.getVideoTracks()[0];
+    const gotLabel = String(track?.label || "").trim().toLowerCase();
+    if (targetLabel && gotLabel && gotLabel !== targetLabel && webVideoDevs.length > 1) {
+      stream.getTracks().forEach((t) => t.stop());
+      return null;
+    }
+
+    const vid = document.createElement("video");
+    vid.autoplay = true;
+    vid.playsInline = true;
+    vid.muted = true;
+    vid.srcObject = stream;
+    // Append to offscreen rendered sink (NEVER display:none so WebKit/Safari decodes live frames!)
+    ($("offscreenMediaSink") || document.body).appendChild(vid);
+    await vid.play();
+
+    const hasFrames = await waitForVideoFrames(vid, 1800);
+    if (!hasFrames) {
+      stream.getTracks().forEach((t) => t.stop());
+      vid.remove();
+      return null;
+    }
+
+    const realId = track?.getSettings?.().deviceId || key;
+    return { stream, vid, realId, label: track?.label || "" };
+  } catch {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    return null;
+  }
+}
+
 async function ensureCameraDevice(deviceId, { preset = "720p30", quiet = false } = {}) {
   const key = deviceId || "__default__";
   const p = CAMERA_PRESETS[preset] || CAMERA_PRESETS["720p30"];
+  const uid = key === "__default__" ? (availableCams[0]?.deviceId || "") : key;
+  const captureId = key === "__default__" ? "cam:default" : `cam:${key}`;
 
-  // Native macOS AVFoundation capture (OBS mac-avcapture path — reliable 100% of the time in WKWebView!)
-  if (nativeBridge.isAvailable()) {
-    const existing = cameraRegistry.get(key);
-    if (existing && existing.native && existing.preset === preset) {
-      activeCamId = key;
-      LS.set("cam", key);
-      renderSourcesPanel();
-      return;
+  const existing = cameraRegistry.get(key);
+  if (existing && existing.preset === preset && (existing.videoEl || existing.native)) {
+    activeCamId = uid || key;
+    LS.set("cam", activeCamId);
+    if (existing.videoEl) compositor.setCameraVideo(key, existing.videoEl);
+    renderSourcesPanel();
+    return;
+  }
+
+  // Tear down previous capture for this key when switching presets/paths
+  if (existing?.stream) {
+    existing.stream.getTracks().forEach((t) => t.stop());
+    existing.videoEl?.remove();
+    cameraRegistry.delete(key);
+  }
+  if (existing?.native && nativeBridge.isAvailable()) {
+    await nativeBridge.stopCameraCapture(existing.captureId || captureId).catch(() => {});
+    compositor.clearNativeFrame(existing.captureId || captureId);
+    cameraRegistry.delete(key);
+  }
+
+  // 1. Prefer zero-copy GPU WebRTC getUserMedia (<16ms latency, low CPU even in macOS WKWebView!)
+  const rtc = await tryZeroCopyWebRtcCamera(key, p);
+  if (rtc) {
+    if (nativeBridge.isAvailable()) {
+      nativeBridge.stopCameraCapture(captureId).catch(() => {});
+      compositor.clearNativeFrame(captureId);
     }
-    const uid = key === "__default__" ? (availableCams[0]?.deviceId || "") : key;
-    const captureId = key === "__default__" ? "cam:default" : `cam:${key}`;
+    const entry = { stream: rtc.stream, videoEl: rtc.vid, preset, native: false };
+    cameraRegistry.set(key, entry);
+    if (uid && uid !== key) cameraRegistry.set(uid, entry);
+    if (rtc.realId && rtc.realId !== key) cameraRegistry.set(rtc.realId, entry);
+    activeCamId = uid || rtc.realId || key;
+    LS.set("cam", activeCamId);
+    compositor.setCameraVideo(key, rtc.vid);
+    if (uid && uid !== key) compositor.setCameraVideo(uid, rtc.vid);
+    if (rtc.realId && rtc.realId !== key) compositor.setCameraVideo(rtc.realId, rtc.vid);
+    renderSourcesPanel();
+    if (!nativeBridge.isAvailable()) {
+      await refreshDevices({ quiet: true, skipPrompt: true });
+    }
+    if (!quiet) toast(`Camera live: ${rtc.label || `${p.width}×${p.height}`}`, "success", 1800);
+    return;
+  }
+
+  // 2. Automatic fallback: Native macOS AVFoundation hardware bridge (for virtual/muxed cams or if WebKit blocks getUserMedia)
+  if (nativeBridge.isAvailable()) {
     const res = await nativeBridge.startCameraCapture({
       captureId,
       deviceUID: uid,
       maxWidth: p.width,
-      fps: Math.min(25, p.fps)
+      fps: Math.min(30, p.fps)
     });
     if (res?.ok) {
       cameraRegistry.set(key, { native: true, captureId, preset });
@@ -1117,55 +1270,7 @@ async function ensureCameraDevice(deviceId, { preset = "720p30", quiet = false }
     return;
   }
 
-  // Browser getUserMedia path (Chrome / Safari)
-  const existing = cameraRegistry.get(key);
-  if (existing && existing.preset === preset && existing.videoEl) {
-    activeCamId = key;
-    LS.set("cam", activeCamId);
-    compositor.setCameraVideo(key, existing.videoEl);
-    renderSourcesPanel();
-    return;
-  }
-  if (existing?.stream) {
-    existing.stream.getTracks().forEach((t) => t.stop());
-    existing.videoEl?.remove();
-    cameraRegistry.delete(key);
-  }
-  try {
-    const videoConstraint = {
-      width: { ideal: p.width },
-      height: { ideal: p.height },
-      frameRate: { ideal: p.fps }
-    };
-    if (key !== "__default__") videoConstraint.deviceId = { exact: key };
-
-    let stream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false });
-    } catch {
-      stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-    }
-
-    const vid = document.createElement("video");
-    vid.autoplay = true;
-    vid.playsInline = true;
-    vid.muted = true;
-    vid.srcObject = stream;
-    // Append to offscreen rendered sink (NEVER display:none so WebKit/Safari decodes live frames!)
-    ($("offscreenMediaSink") || document.body).appendChild(vid);
-    await vid.play();
-
-    const realId = stream.getVideoTracks()[0]?.getSettings?.().deviceId || key;
-    cameraRegistry.set(key, { stream, videoEl: vid, preset });
-    if (realId && realId !== key) cameraRegistry.set(realId, { stream, videoEl: vid, preset });
-    activeCamId = realId;
-    LS.set("cam", activeCamId);
-    compositor.setCameraVideo(realId, vid);
-    await refreshDevices({ quiet: true, skipPrompt: true });
-    if (!quiet) toast(`Camera connected (${p.width}×${p.height})`, "success", 1800);
-  } catch (e) {
-    toast(e.name === "NotReadableError" ? "Camera is in use by another app." : `Camera error: ${e.message}`, "error");
-  }
+  toast("Camera access denied or device busy. Check macOS Privacy → Camera.", "error", 5000);
 }
 
 async function ensureMicInput(deviceId, { quiet = false } = {}) {
