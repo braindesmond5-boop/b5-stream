@@ -1,6 +1,6 @@
 // B5 Stream — OBS-Class Broadcast Studio Controller
 // Interactive Canvas Gizmos + 12-Type Source Library + Multi-Cam + 4-Channel Pro Audio DSP + Undo/Redo.
-import { Compositor, getSceneSources, isVisualSource, normalizeTransform, DEFAULT_TRANSFORM } from "./compositor.js";
+import { Compositor, CLOCK_STYLES, getSceneSources, isVisualSource, normalizeTransform, DEFAULT_TRANSFORM } from "./compositor.js";
 import { AudioMixer, gainToDbString, DSP_PRESETS } from "./audio.js";
 import { StageEditor } from "./stage-editor.js";
 import { DrawEngine } from "./draw-mode.js";
@@ -81,6 +81,7 @@ let projectorUrl = "";
 let studioMode = false;
 let showGuides = false;
 let previewSceneId = null;
+let programSnapshot = null; // Frozen Production scene snapshot in Studio Mode (isolates Preview edits from Program!)
 let selectedSourceId = null;
 
 // PRISM Wireless Mobile Cam, Replay Buffer & Clean 2nd-Monitor Projector state
@@ -568,6 +569,7 @@ const stageEditor = new StageEditor({
     sc.sources = getSceneSources(sc).map((s) => (s.id === srcId ? { ...s, transform: tr } : s));
     compositor.update(config, state);
     syncBrowserOverlays();
+    updateStudioDraftBadge();
   },
   onCommitTransform: (srcId, tr) => {
     isDraggingStage = false;
@@ -575,6 +577,7 @@ const stageEditor = new StageEditor({
     if (!sc) return;
     // Pre-drag snapshot was pushed in onDragStart, so persist immediately without overwriting Undo stack
     patchSource(sc.id, srcId, { transform: tr }, { commitHistory: false, immediate: true });
+    updateStudioDraftBadge();
   },
   onOpenProps: (srcId) => {
     const sc = getSceneById(getFocusedSceneId());
@@ -817,7 +820,8 @@ function syncBrowserLayerFor(layerEl, scene) {
 
 function syncBrowserOverlays() {
   if (!config || !state) return;
-  syncBrowserLayerFor($("pgmBrowserLayer"), getSceneById(state.activeScene));
+  const pgmScene = studioMode && programSnapshot ? programSnapshot : getSceneById(state.activeScene);
+  syncBrowserLayerFor($("pgmBrowserLayer"), pgmScene);
   if (studioMode && previewSceneId) {
     syncBrowserLayerFor($("pvwBrowserLayer"), getSceneById(previewSceneId));
   } else {
@@ -865,7 +869,12 @@ function connectControl() {
       syncBrowserOverlays();
       stageEditor.syncOverlay();
     } else if (msg.type === "state") {
+      const prevScene = state?.activeScene;
       state = msg.state;
+      if (studioMode && state?.activeScene && state.activeScene !== prevScene && programSnapshot?.id !== state.activeScene) {
+        // Remote volunteer switched active scene — sync Production snapshot cleanly
+        lockProgramToScene(getSceneById(state.activeScene));
+      }
       compositor.update(config, state);
       renderState();
       syncBrowserOverlays();
@@ -1960,12 +1969,39 @@ function initConsoleSplitter() {
   });
 }
 
+function cloneSceneObj(sc) {
+  return sc ? JSON.parse(JSON.stringify(sc)) : null;
+}
+
+function lockProgramToScene(sc) {
+  programSnapshot = cloneSceneObj(sc);
+  compositor.setProgramSceneSnapshot(programSnapshot);
+  updateStudioDraftBadge();
+}
+
+function hasPendingPreviewEdits() {
+  if (!studioMode || !programSnapshot || !previewSceneId) return false;
+  const pvwScene = getSceneById(previewSceneId);
+  if (!pvwScene) return false;
+  if (pvwScene.id !== programSnapshot.id) return true;
+  return JSON.stringify(getSceneSources(pvwScene)) !== JSON.stringify(getSceneSources(programSnapshot));
+}
+
+function updateStudioDraftBadge() {
+  const dirty = hasPendingPreviewEdits();
+  const badge = $("pvwDraftBadge");
+  if (badge) badge.hidden = !dirty;
+  const autoBtn = $("autoBtn");
+  if (autoBtn) autoBtn.classList.toggle("has-pending", dirty);
+}
+
 function syncPreviewTarget() {
   if (studioMode && previewSceneId) {
     compositor.setPreviewTarget(previewCanvas, previewSceneId);
   } else {
     compositor.setPreviewTarget(null, null);
   }
+  updateStudioDraftBadge();
 }
 
 function setStudioMode(enabled) {
@@ -1982,6 +2018,15 @@ function setStudioMode(enabled) {
   applyConsoleHeight(savedH || null);
 
   ensureValidScenes();
+  if (studioMode) {
+    // Freeze Program (Production) monitor to current live scene so ALL Preview edits stay private until Transition!
+    if (config && state) {
+      lockProgramToScene(getSceneById(state.activeScene));
+    }
+  } else {
+    programSnapshot = null;
+    compositor.setProgramSceneSnapshot(null);
+  }
   syncPreviewTarget();
   const targetFrame = studioMode ? $("pvwFrame") : $("pgmFrame");
   stageEditor.attachTo(targetFrame);
@@ -2027,7 +2072,8 @@ function updateEmptyOverlay(prefix, scene) {
 
 function syncMonitorEmptyStates() {
   if (!config || !state) return;
-  updateEmptyOverlay("pgm", getSceneById(state.activeScene));
+  const pgmScene = studioMode && programSnapshot ? programSnapshot : getSceneById(state.activeScene);
+  updateEmptyOverlay("pgm", pgmScene);
   if (studioMode && previewSceneId) {
     updateEmptyOverlay("pvw", getSceneById(previewSceneId));
   }
@@ -2054,16 +2100,27 @@ function onSceneSelect(sceneId) {
 function executeTransition(forceStyle = null) {
   if (!studioMode || !previewSceneId) return;
   const incoming = previewSceneId;
-  const outgoing = state.activeScene;
+  const outgoing = programSnapshot?.id || state.activeScene;
   const style = forceStyle || state.transition || "fade";
   const ms = Number($("transMsSelect").value || state.transitionMs || 350);
 
-  previewSceneId = outgoing;
+  const nextSnap = cloneSceneObj(getSceneById(incoming));
+  if (!nextSnap) return;
+
+  // Push Preview draft -> Production Program with chosen transition (even when editing the SAME scene like MAIN CAM!)
+  programSnapshot = nextSnap;
+  compositor.triggerProgramTransition({ nextSceneSnapshot: nextSnap, style, durationMs: ms });
+
+  if (incoming !== outgoing) {
+    previewSceneId = outgoing;
+  }
   selectedSourceId = null;
   syncPreviewTarget();
   patchState({ activeScene: incoming, transition: style, transitionMs: ms });
   renderSourcesPanel();
+  renderState();
   stageEditor.syncOverlay();
+  updateStudioDraftBadge();
 }
 
 // ==================== STREAMING & RECORDING PIPELINE ====================
@@ -2437,6 +2494,8 @@ function renderState() {
   if (studioMode) {
     const pvwScene = getSceneById(previewSceneId);
     $("hudPvw").textContent = pvwScene?.name || "";
+    if (!programSnapshot && pgmScene) lockProgramToScene(pgmScene);
+    updateStudioDraftBadge();
   }
   syncMonitorEmptyStates();
 
@@ -2587,19 +2646,22 @@ function renderSourcesPanel() {
     } else if (src.type === "template") {
       controlHtml = `
         <button class="hw-btn xs" data-anim-replay="${esc(src.id)}" title="Replay entrance animation live">▶</button>
-        <span class="src-pill-info">${esc((src.headline || src.templateStyle || "Template").slice(0, 24))}</span>
+        <button class="hw-btn xs" data-props-src="${esc(src.id)}" title="Browse 26 Animated Templates &amp; Effects">Styles</button>
+        <span class="src-pill-info">${esc((src.headline || src.templateStyle || "Template").slice(0, 18))}</span>
       `;
     } else if (src.type === "clock") {
       const isSw = src.clockStyle === "stopwatch";
+      const clockLbl = CLOCK_STYLES[src.clockStyle]?.label || "Studio Clock";
       controlHtml = isSw
         ? `
           <button class="hw-btn xs" data-sw-toggle="${esc(src.id)}">${src.manualRunning ? "⏸" : "▶"}</button>
           <button class="hw-btn xs" data-sw-reset="${esc(src.id)}">↺</button>
-          <span class="src-pill-info">Stopwatch</span>
+          <button class="hw-btn xs" data-props-src="${esc(src.id)}" title="Browse 14 Animated Clocks &amp; Timers">Styles</button>
         `
         : `
           <button class="hw-btn xs" data-anim-replay="${esc(src.id)}" title="Replay entrance animation">▶</button>
-          <span class="src-pill-info">${esc(src.clockStyle === "flip-clock" ? "Flip Clock" : src.clockStyle === "analog-studio" ? "Analog Dial" : src.clockStyle === "date-bar" || src.clockStyle === "date-time" ? "Date + Time" : src.clockStyle === "neon-ring" ? "Ring Clock" : src.clockStyle === "minimal-hud" ? "Minimal HUD" : "Studio Clock")}</span>
+          <button class="hw-btn xs" data-props-src="${esc(src.id)}" title="Browse 14 Animated Clocks &amp; Timers">Styles</button>
+          <span class="src-pill-info">${esc(clockLbl)}</span>
         `;
     } else if (src.type === "audio") {
       const devKey = src.deviceId || "default";
@@ -2635,7 +2697,10 @@ function renderSourcesPanel() {
       signalCls = src.url ? "on" : "";
       controlHtml = `<span class="src-pill-info">${esc(src.fileName || (src.url ? "Image loaded" : "Click gear to pick image"))}</span>`;
     } else if (src.type === "text") {
-      controlHtml = `<span class="src-pill-info">${esc((src.text || "").slice(0, 28))}${src.scrollSpeed > 0 ? " · Ticker" : ""}</span>`;
+      controlHtml = `
+        <button class="hw-btn xs" data-props-src="${esc(src.id)}" title="Edit Text &amp; Animations">Edit</button>
+        <span class="src-pill-info">${esc((src.text || "").slice(0, 22))}${src.scrollSpeed > 0 ? " · Ticker" : ""}</span>
+      `;
     } else if (src.type === "browser") {
       signalCls = (src.url || src.html) ? "on" : "";
       controlHtml = `<span class="src-pill-info">${esc(src.url || (src.html ? "Custom HTML Widget" : "No URL"))}</span>`;
@@ -4232,6 +4297,9 @@ async function connectInitialState() {
     renderReplayUi();
   }
   ensureValidScenes();
+  if (studioMode) {
+    lockProgramToScene(getSceneById(state.activeScene));
+  }
 
   compositor.update(config, state);
   compositor.start();

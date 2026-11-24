@@ -169,8 +169,9 @@
                 <span class="mb-dot pvw"></span>
                 <span class="mb-role">Preview</span>
                 <span id="hudPvw" class="mb-scene">Scene 1</span>
+                <span id="pvwDraftBadge" class="hud-tag draft" hidden>Unpushed Edits</span>
               </div>
-              <span class="mb-meta">Edit Stage</span>
+              <span class="mb-meta">Private Edit Stage · Press Transition to Go Live</span>
             </div>
             <div class="monitor-frame pvw-frame" id="pvwFrame">
               <canvas id="previewCanvas" width="1920" height="1080"></canvas>
@@ -338,8 +339,9 @@
           </button>
           <span id="srcFooterTarget" class="foot-selection-label"></span>
           <div class="bar-spacer"></div>
-          <button id="srcPropsBtn" class="icon-tool" title="Source Properties &amp; Transform" disabled>
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.6M8 12.2v1.6M2.2 8h1.6M12.2 8h1.6M3.9 3.9l1.1 1.1M11 11l1.1 1.1M12.1 3.9L11 5M5 11l-1.1 1.1"/></svg>
+          <button id="srcPropsBtn" class="icon-tool with-label" title="Edit Selected Source Properties, Styles &amp; Animations" disabled>
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.6M8 12.2v1.6M2.2 8h1.6M12.2 8h1.6M3.9 3.9l1.1 1.1M11 11l1.1 1.1M12.1 3.9L11 5M5 11l-1.1 1.1"/></svg>
+            <span>Properties</span>
           </button>
           <button id="srcDelBtn" class="icon-tool danger" title="Remove selected source" disabled>
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>

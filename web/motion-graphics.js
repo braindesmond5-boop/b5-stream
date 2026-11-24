@@ -2,50 +2,77 @@
 // Multi-phase choreographed reveals, masked typography, split-flap flip clocks, Swiss analog studio dials,
 // and crisp tabular numerals — tuned for both 16:9 landscape and 9:16 vertical canvases at any resolution.
 
+import {
+  EXTRA_TEXT_TEMPLATES,
+  EXTRA_CLOCK_STYLES,
+  renderExtraTextTemplate,
+  renderExtraClockStyle,
+  pruneOdoTrackers
+} from "./motion-pack.js";
+
 export const SANS = "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', sans-serif";
 export const MONO = "'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, monospace";
 export const SERIF = "Georgia, 'New York', 'Times New Roman', serif";
 
 export const ENTRANCE_ANIMS = {
-  choreographed: { label: "Broadcast Choreographed" },
-  "slide-left":  { label: "Slide In Left" },
-  "slide-up":    { label: "Editorial Rise Up" },
-  wipe:          { label: "Accent Curtain Wipe" },
-  pop:           { label: "Spring Pop" },
-  zoom:          { label: "Cinematic Zoom Settle" },
-  typewriter:    { label: "Typewriter Reveal" },
-  fade:          { label: "Smooth Dissolve" },
-  none:          { label: "Instant (None)" }
+  choreographed:  { label: "Broadcast Choreographed" },
+  "slide-left":   { label: "Slide In Left" },
+  "slide-right":  { label: "Slide In Right" },
+  "slide-up":     { label: "Editorial Rise Up" },
+  "slide-down":   { label: "Curtain Drop Down" },
+  wipe:           { label: "Accent Curtain Wipe" },
+  "split-curtain":{ label: "Center Split Curtain" },
+  pop:            { label: "Spring Pop" },
+  "bounce-in":    { label: "Elastic Bounce In" },
+  "rubber-band":  { label: "Squash & Stretch Pop" },
+  zoom:           { label: "Cinematic Zoom Settle" },
+  "flip-x":       { label: "3D Horizontal Flip" },
+  "flip-y":       { label: "3D Vertical Door Flip" },
+  "skew-whip":    { label: "Sports Whip-Pan Slam" },
+  "glitch-in":    { label: "Cyber RGB Glitch In" },
+  "blur-focus":   { label: "Optical Focus Reveal" },
+  "letter-cascade":{ label: "Staggered Cascade" },
+  typewriter:     { label: "Typewriter Reveal" },
+  fade:           { label: "Smooth Dissolve" },
+  none:           { label: "Instant (None)" }
 };
 
 export const IDLE_ANIMS = {
-  sheen: { label: "Broadcast Light Sheen" },
-  float: { label: "Gentle Float" },
-  pulse: { label: "Soft Accent Pulse" },
-  none:  { label: "Static After Entrance" }
+  sheen:           { label: "Broadcast Light Sheen" },
+  shimmer:         { label: "Fast Gold Glimmer" },
+  float:           { label: "Gentle Float" },
+  breathe:         { label: "Smooth Breathe" },
+  wave:            { label: "Subtle Pendulum Sway" },
+  pulse:           { label: "Soft Accent Pulse" },
+  heartbeat:       { label: "Heartbeat Double-Pulse" },
+  "rainbow-border":{ label: "Prism RGB Glow Shift" },
+  "glitch-idle":   { label: "Periodic Cyber Glitch" },
+  none:            { label: "Static After Entrance" }
 };
 
 export const TEXT_TEMPLATES = {
-  "lower-third":    { label: "Broadcast Lower-Third",   accent: "#ef4444" },
-  "church-speaker": { label: "Speaker / Guest Nameplate", accent: "#f59e0b" },
-  "kinetic-split":  { label: "Kinetic Split-Line Title", accent: "#3b82f6" },
-  "social-pill":    { label: "Social Handle / CTA Pill", accent: "#38bdf8" },
-  "breaking-banner":{ label: "Announcement / News Bar",  accent: "#ef4444" },
-  "glass-title":    { label: "Cinematic Center Slate",   accent: "#e4e4e7" },
-  "quote-card":     { label: "Scripture / Quote Card",   accent: "#f59e0b" },
-  "worship-lyrics": { label: "Worship / Subtitle Band",  accent: "#f59e0b" },
-  "live-bug":       { label: "Corner Live / Topic Bug",  accent: "#ef4444" },
-  "caption-pill":   { label: "Dynamic Caption Pill",     accent: "#22c55e" }
+  "lower-third":    { label: "Broadcast Lower-Third",     accent: "#ef4444", cat: "broadcast" },
+  "church-speaker": { label: "Speaker / Guest Nameplate", accent: "#f59e0b", cat: "church" },
+  "kinetic-split":  { label: "Kinetic Split-Line Title",  accent: "#3b82f6", cat: "kinetic" },
+  "social-pill":    { label: "Social Handle / CTA Pill",  accent: "#38bdf8", cat: "social" },
+  "breaking-banner":{ label: "Announcement / News Bar",   accent: "#ef4444", cat: "broadcast" },
+  "glass-title":    { label: "Cinematic Center Slate",    accent: "#e4e4e7", cat: "broadcast" },
+  "quote-card":     { label: "Scripture / Quote Card",    accent: "#f59e0b", cat: "church" },
+  "worship-lyrics": { label: "Worship / Subtitle Band",   accent: "#f59e0b", cat: "church" },
+  "live-bug":       { label: "Corner Live / Topic Bug",   accent: "#ef4444", cat: "broadcast" },
+  "caption-pill":   { label: "Dynamic Caption Pill",      accent: "#22c55e", cat: "kinetic" },
+  ...EXTRA_TEXT_TEMPLATES
 };
 
 export const CLOCK_STYLES = {
-  "flip-clock":    { label: "Animated Split-Flap Flip Clock" },
-  "studio-digital":{ label: "Broadcast Digital Studio Clock" },
-  "analog-studio": { label: "Swiss Broadcast Analog Clock" },
-  "date-bar":      { label: "Editorial Calendar Date + Time" },
-  "minimal-hud":   { label: "Minimal Clean Typography" },
-  "neon-ring":     { label: "Circular Seconds Ring Clock" },
-  "stopwatch":     { label: "On-Air / Service Stopwatch" }
+  "flip-clock":    { label: "Animated Split-Flap Flip Clock", cat: "clock" },
+  "studio-digital":{ label: "Broadcast Digital Studio Clock", cat: "clock" },
+  "analog-studio": { label: "Swiss Broadcast Analog Clock",   cat: "clock" },
+  "date-bar":      { label: "Editorial Calendar Date + Time", cat: "clock" },
+  "minimal-hud":   { label: "Minimal Clean Typography",       cat: "clock" },
+  "neon-ring":     { label: "Circular Seconds Ring Clock",    cat: "clock" },
+  "stopwatch":     { label: "On-Air / Service Stopwatch",     cat: "timer" },
+  ...EXTRA_CLOCK_STYLES
 };
 
 // ==================== EASING & CHOREOGRAPHY MATH ====================
@@ -189,70 +216,202 @@ function drawTabularDigits(ctx, text, cx, cy, fontSize, align = "center") {
   return totalW;
 }
 
-// Apply universal entrance/idle transforms for non-choreographed modes (or idle float)
+// Elastic bounce easing for playful PRISM Live animations
+export const easeOutElastic = (t) => {
+  const x = clamp01(t);
+  if (x === 0 || x === 1) return x;
+  return Math.pow(2, -9 * x) * Math.sin((x * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1;
+};
+
+// Apply universal entrance/idle transforms for all 20 entrance + 10 idle animations
 function applyEntranceWrapper(ctx, x, y, w, h, s, elapsed, animMode, idleMode, now, drawInner) {
-  const speedDur = 540;
+  const speedDur = 560;
   ctx.save();
 
-  // Gentle idle float
-  if (idleMode === "float" && now > 0) {
-    const fy = Math.sin(now / 900) * 3.5 * s;
-    ctx.translate(0, fy);
+  // Continuous Idle Motion Transforms
+  if (now > 0) {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    if (idleMode === "float") {
+      ctx.translate(0, Math.sin(now / 900) * 3.8 * s);
+    } else if (idleMode === "breathe") {
+      const sc = 1 + Math.sin(now / 1050) * 0.022;
+      ctx.translate(cx, cy);
+      ctx.scale(sc, sc);
+      ctx.translate(-cx, -cy);
+    } else if (idleMode === "wave") {
+      const ang = Math.sin(now / 1200) * 0.018;
+      ctx.translate(cx, cy);
+      ctx.rotate(ang);
+      ctx.translate(-cx, -cy);
+    } else if (idleMode === "heartbeat") {
+      const cycle = (now % 1600) / 1600;
+      const b1 = cycle < 0.12 ? Math.sin((cycle / 0.12) * Math.PI) * 0.045 : 0;
+      const b2 = cycle >= 0.16 && cycle < 0.28 ? Math.sin(((cycle - 0.16) / 0.12) * Math.PI) * 0.032 : 0;
+      const sc = 1 + b1 + b2;
+      ctx.translate(cx, cy);
+      ctx.scale(sc, sc);
+      ctx.translate(-cx, -cy);
+    } else if (idleMode === "glitch-idle") {
+      const cycle = now % 3800;
+      if (cycle < 110) {
+        ctx.translate((Math.sin(now * 0.9) > 0 ? 1 : -1) * 4 * s, 0);
+      }
+    }
   }
 
-  if (animMode === "none" || animMode === "choreographed" || animMode === "typewriter") {
-    drawInner(ctx, elapsed, animMode === "typewriter");
+  const finishDraw = (elArg, isTw) => {
+    drawInner(ctx, elArg, isTw);
+    // Optional post-overlay idle effects (Fast Gold Glimmer / Prism RGB Glow)
+    if (now > 0 && elapsed > 400) {
+      if (idleMode === "shimmer") {
+        drawSheenSweep(ctx, x, y, w, h, now, 2600, 680, 0.20);
+      } else if (idleMode === "rainbow-border") {
+        const hue = Math.round((now / 20) % 360);
+        ctx.save();
+        roundRectPath(ctx, x, y, w, h, Math.min(12 * s, h * 0.2));
+        ctx.strokeStyle = `hsla(${hue}, 92%, 62%, 0.72)`;
+        ctx.lineWidth = Math.max(1.5, 2.2 * s);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  };
+
+  if (animMode === "none" || animMode === "choreographed" || animMode === "typewriter" || animMode === "letter-cascade") {
+    finishDraw(elapsed, animMode === "typewriter");
     ctx.restore();
     return;
   }
 
-  const p = phase(elapsed, 0, speedDur, animMode === "pop" ? easeOutBack : easeOutExpo);
+  const ease = animMode === "pop" ? easeOutBack
+    : animMode === "bounce-in" || animMode === "rubber-band" ? easeOutElastic
+    : easeOutExpo;
+  const p = phase(elapsed, 0, animMode === "bounce-in" || animMode === "rubber-band" ? 760 : speedDur, ease);
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+
   if (animMode === "fade") {
     ctx.globalAlpha *= clamp01(p);
-    drawInner(ctx, 9999, false);
+    finishDraw(9999, false);
   } else if (animMode === "slide-left") {
     ctx.beginPath();
     ctx.rect(x - 4, y - 4, w + 8, h + 8);
     ctx.clip();
     ctx.globalAlpha *= clamp01(p * 1.3);
     ctx.translate((1 - p) * -Math.min(w * 0.45, 90 * s), 0);
-    drawInner(ctx, 9999, false);
+    finishDraw(9999, false);
+  } else if (animMode === "slide-right") {
+    ctx.beginPath();
+    ctx.rect(x - 4, y - 4, w + 8, h + 8);
+    ctx.clip();
+    ctx.globalAlpha *= clamp01(p * 1.3);
+    ctx.translate((1 - p) * Math.min(w * 0.45, 90 * s), 0);
+    finishDraw(9999, false);
   } else if (animMode === "slide-up") {
     ctx.beginPath();
     ctx.rect(x - 4, y - 4, w + 8, h + 8);
     ctx.clip();
     ctx.globalAlpha *= clamp01(p * 1.3);
     ctx.translate(0, (1 - p) * Math.min(h * 0.65, 54 * s));
-    drawInner(ctx, 9999, false);
-  } else if (animMode === "pop") {
-    const sc = 0.72 + 0.28 * p;
-    ctx.globalAlpha *= clamp01(elapsed / 180);
-    ctx.translate(x + w / 2, y + h / 2);
+    finishDraw(9999, false);
+  } else if (animMode === "slide-down") {
+    ctx.beginPath();
+    ctx.rect(x - 4, y - 4, w + 8, h + 8);
+    ctx.clip();
+    ctx.globalAlpha *= clamp01(p * 1.3);
+    ctx.translate(0, (1 - p) * -Math.min(h * 0.65, 54 * s));
+    finishDraw(9999, false);
+  } else if (animMode === "pop" || animMode === "bounce-in") {
+    const sc = 0.68 + 0.32 * p;
+    ctx.globalAlpha *= clamp01(elapsed / 160);
+    ctx.translate(cx, cy);
     ctx.scale(sc, sc);
-    ctx.translate(-(x + w / 2), -(y + h / 2));
-    drawInner(ctx, 9999, false);
+    ctx.translate(-cx, -cy);
+    finishDraw(9999, false);
+  } else if (animMode === "rubber-band") {
+    const sx = 0.72 + 0.28 * p + Math.sin(clamp01(elapsed / 680) * Math.PI * 3) * (1 - clamp01(elapsed / 680)) * 0.14;
+    const sy = 0.72 + 0.28 * p - Math.sin(clamp01(elapsed / 680) * Math.PI * 3) * (1 - clamp01(elapsed / 680)) * 0.12;
+    ctx.globalAlpha *= clamp01(elapsed / 140);
+    ctx.translate(cx, cy);
+    ctx.scale(sx, sy);
+    ctx.translate(-cx, -cy);
+    finishDraw(9999, false);
   } else if (animMode === "zoom") {
-    const sc = 1.14 - 0.14 * p;
+    const sc = 1.16 - 0.16 * p;
     ctx.globalAlpha *= clamp01(p * 1.25);
-    ctx.translate(x + w / 2, y + h / 2);
+    ctx.translate(cx, cy);
     ctx.scale(sc, sc);
-    ctx.translate(-(x + w / 2), -(y + h / 2));
-    drawInner(ctx, 9999, false);
+    ctx.translate(-cx, -cy);
+    finishDraw(9999, false);
+  } else if (animMode === "flip-x") {
+    const sy = Math.max(0.02, p);
+    ctx.globalAlpha *= clamp01(p * 1.5);
+    ctx.translate(cx, cy);
+    ctx.scale(1, sy);
+    ctx.translate(-cx, -cy);
+    finishDraw(9999, false);
+  } else if (animMode === "flip-y") {
+    const sx = Math.max(0.02, p);
+    ctx.globalAlpha *= clamp01(p * 1.5);
+    ctx.translate(cx, cy);
+    ctx.scale(sx, 1);
+    ctx.translate(-cx, -cy);
+    finishDraw(9999, false);
+  } else if (animMode === "skew-whip") {
+    const skew = (1 - p) * -0.42;
+    ctx.globalAlpha *= clamp01(p * 1.4);
+    ctx.translate(cx + (1 - p) * -120 * s, cy);
+    ctx.transform(1, 0, skew, 1, 0, 0);
+    ctx.translate(-cx, -cy);
+    finishDraw(9999, false);
+  } else if (animMode === "blur-focus") {
+    const sc = 1.07 - 0.07 * p;
+    ctx.globalAlpha *= clamp01(p);
+    if (p < 0.96) ctx.filter = `blur(${((1 - p) * 7 * s).toFixed(1)}px)`;
+    ctx.translate(cx, cy);
+    ctx.scale(sc, sc);
+    ctx.translate(-cx, -cy);
+    finishDraw(9999, false);
+  } else if (animMode === "glitch-in") {
+    const jitter = (1 - p) * 14 * s * Math.sin(elapsed * 0.25);
+    ctx.globalAlpha *= clamp01(p * 1.4);
+    if (p < 0.85) {
+      ctx.save();
+      ctx.globalAlpha *= 0.45;
+      ctx.translate(jitter, -1.5 * s);
+      drawInner(ctx, 9999, false);
+      ctx.restore();
+      ctx.translate(-jitter * 0.5, 0);
+    }
+    finishDraw(9999, false);
+  } else if (animMode === "split-curtain") {
+    const halfW = (w / 2) * p;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cx - halfW, y - 4, halfW * 2, h + 8);
+    ctx.clip();
+    finishDraw(9999, false);
+    ctx.restore();
+    if (p > 0.02 && p < 0.98) {
+      ctx.fillStyle = "rgba(255,255,255,0.88)";
+      ctx.fillRect(cx - halfW, y, 2.5 * s, h);
+      ctx.fillRect(cx + halfW - 2.5 * s, y, 2.5 * s, h);
+    }
   } else if (animMode === "wipe") {
     const wipeW = w * p;
     ctx.save();
     ctx.beginPath();
     ctx.rect(x, y - 4, wipeW, h + 8);
     ctx.clip();
-    drawInner(ctx, 9999, false);
+    finishDraw(9999, false);
     ctx.restore();
-    // Glowing leading edge bar during wipe
     if (p > 0.02 && p < 0.98) {
       ctx.fillStyle = "rgba(255,255,255,0.9)";
       ctx.fillRect(x + wipeW - 2.5 * s, y, 3 * s, h);
     }
   } else {
-    drawInner(ctx, elapsed, false);
+    finishDraw(elapsed, false);
   }
 
   ctx.restore();
@@ -287,11 +446,23 @@ export function renderTextTemplate(ctx, x, y, w, h, s, src, now, animStartAt) {
     const subline = isTypewriter ? sliceTypewriter(rawSubline, rawElapsed, 120 + rawHeadline.length * 26, 40) : rawSubline;
 
     // Choreographed phase helpers
-    const pBar   = animMode === "choreographed" ? phase(el, 0,   280, easeOutExpo) : 1;
-    const pPanel = animMode === "choreographed" ? phase(el, 90,  380, easeOutExpo) : 1;
-    const pBadge = animMode === "choreographed" ? phase(el, 160, 320, easeOutBack) : 1;
-    const pHead  = animMode === "choreographed" ? phase(el, 200, 400, easeOutQuint) : 1;
-    const pSub   = animMode === "choreographed" ? phase(el, 320, 400, easeOutQuint) : 1;
+    const isChoreo = animMode === "choreographed" || animMode === "letter-cascade";
+    const pBar   = isChoreo ? phase(el, 0,   280, easeOutExpo) : 1;
+    const pPanel = isChoreo ? phase(el, 90,  380, easeOutExpo) : 1;
+    const pBadge = isChoreo ? phase(el, 160, 320, easeOutBack) : 1;
+    const pHead  = isChoreo ? phase(el, 200, 400, easeOutQuint) : 1;
+    const pSub   = isChoreo ? phase(el, 320, 400, easeOutQuint) : 1;
+
+    // Delegate extended 16 PRISM/Broadcast templates to motion-pack.js
+    if (renderExtraTextTemplate(style, c, x, y, w, h, s, {
+      headline, subline, rawBadge, accent, bgOpacity, now, el, animMode: isChoreo ? "choreographed" : animMode,
+      idleMode, pulseGlow, SANS, MONO, SERIF,
+      phase, clamp01, easeOutExpo, easeOutQuint, easeOutBack, easeInOutQuart,
+      roundRectPath, hexToRgba, drawSheenSweep, fillGlassPanel, drawMaskedText, wrapLines,
+      pBar, pPanel, pBadge, pHead, pSub
+    })) {
+      return;
+    }
 
     if (style === "church-speaker") {
       // Floating badge pill above dark obsidian slate + animated bottom accent rule
@@ -799,6 +970,7 @@ export function pruneFlipTrackers(activeIds) {
   for (const key of flipTrackers.keys()) {
     if (!activeIds.has(key)) flipTrackers.delete(key);
   }
+  pruneOdoTrackers(activeIds);
 }
 
 // Per-day cached date formatters (avoids 3x ICU Intl.DateTimeFormat allocation every animation frame!)
@@ -948,6 +1120,17 @@ export function renderClockWidget(ctx, x, y, w, h, s, src, now, state, animStart
   const { weekdayShort, monthShort, dayNum, dateCompact, dateFull } = getCachedDateParts(d);
 
   applyEntranceWrapper(ctx, x, y, w, h, s, rawElapsed, animMode === "choreographed" ? "pop" : animMode, idleMode, now, (c) => {
+    // Delegate extended 7 PRISM clocks & countdown timers to motion-pack.js
+    if (renderExtraClockStyle(style, c, x, y, w, h, s, {
+      src, now, state, accent, textColor, bgOpacity, customLabel, showSeconds, showDate, use24h,
+      hhStr, mmStr, ssStr, ampm, smoothSec, colonAlpha, dateCompact, weekdayShort, monthShort, dayNum,
+      idleMode, SANS, MONO,
+      clamp01, easeOutCubic, roundRectPath, hexToRgba, drawSheenSweep, fillGlassPanel, drawTabularDigits,
+      getFlipSlot, drawFlipCard
+    })) {
+      return;
+    }
+
     // 1. ANIMATED SPLIT-FLAP FLIP CLOCK
     if (style === "flip-clock") {
       if (bgOpacity > 0.02) {
@@ -1461,9 +1644,10 @@ export function renderRichTextOverlay(ctx, x, y, w, h, s, src, now, animStartAt)
       const tx = align === "left" ? x + padX : align === "right" ? x + w - padX : x + w / 2;
       let ty = y + (h - totalH) / 2 + lineH / 2;
       lines.forEach((line, idx) => {
-        const lp = animMode === "choreographed" ? phase(el, idx * 90, 380, easeOutQuint) : 1;
+        const isStagger = animMode === "choreographed" || animMode === "letter-cascade";
+        const lp = isStagger ? phase(el, idx * 90, 380, easeOutQuint) : 1;
         c.save();
-        if (animMode === "choreographed") {
+        if (isStagger) {
           c.globalAlpha *= clamp01(lp * 1.4);
           c.translate(0, (1 - lp) * fontSize * 0.55);
         }

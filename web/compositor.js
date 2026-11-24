@@ -277,6 +277,8 @@ export class Compositor {
 
     this.previewCanvas = null;
     this.previewSceneId = null;
+    this.lockedProgramScene = null;    // Studio Mode frozen Production snapshot (isolated from Preview edits!)
+    this.outgoingSceneSnapshot = null; // Outgoing snapshot during transitions (even same-scene edits!)
 
     // Media feeds
     this.cameraVideo = null;          // Default/fallback active camera video
@@ -362,6 +364,32 @@ export class Compositor {
       pctx.imageSmoothingEnabled = true;
       pctx.imageSmoothingQuality = q;
     }
+  }
+
+  setProgramSceneSnapshot(sceneObj) {
+    this.lockedProgramScene = sceneObj ? JSON.parse(JSON.stringify(sceneObj)) : null;
+    this._lastMediaSyncAt = 0;
+  }
+
+  triggerProgramTransition({ nextSceneSnapshot, style = "fade", durationMs = 350 } = {}) {
+    const currentPgm = this.lockedProgramScene || this.findScene(this.state?.activeScene);
+    const nextSnap = nextSceneSnapshot ? JSON.parse(JSON.stringify(nextSceneSnapshot)) : null;
+    if (style !== "cut" && currentPgm) {
+      this.outgoingSceneSnapshot = JSON.parse(JSON.stringify(currentPgm));
+      this.outgoingSceneId = currentPgm.id || "__snapshot__";
+      this.transitionStyle = style;
+      this.transitionStart = performance.now();
+      this.transitionDuration = Math.max(120, Math.min(2000, Number(durationMs || 350)));
+    } else {
+      this.outgoingSceneSnapshot = null;
+      this.outgoingSceneId = null;
+    }
+    if (nextSnap) {
+      this.lockedProgramScene = nextSnap;
+      this.lastScene = nextSnap.id || this.lastScene;
+      this._onSceneActivated(nextSnap.id, nextSnap);
+    }
+    this._lastMediaSyncAt = 0;
   }
 
   setPreviewTarget(previewCanvas, sceneId) {
@@ -671,13 +699,13 @@ export class Compositor {
   syncActiveSceneMedia() {
     const liveSceneIds = new Set();
     if (this.state?.activeScene) this._collectLiveSceneIds(this.state.activeScene, liveSceneIds);
-    if (this.outgoingSceneId) this._collectLiveSceneIds(this.outgoingSceneId, liveSceneIds);
+    if (this.outgoingSceneId && this.outgoingSceneId !== "__snapshot__") this._collectLiveSceneIds(this.outgoingSceneId, liveSceneIds);
 
     const activeMediaIds = new Set();
     const activePlaylistIds = new Set();
 
-    for (const sid of liveSceneIds) {
-      const sc = this.findScene(sid);
+    const scanScene = (sc) => {
+      if (!sc) return;
       for (const src of getSceneSources(sc)) {
         if (src.visible === false) continue;
         if (src.type === "media" && src.url) activeMediaIds.add(src.id);
@@ -687,6 +715,13 @@ export class Compositor {
           this.syncPlaylistPlayer(src, true);
         }
       }
+    };
+
+    if (this.lockedProgramScene) {
+      scanScene(this.lockedProgramScene);
+      if (this.outgoingSceneSnapshot) scanScene(this.outgoingSceneSnapshot);
+    } else {
+      for (const sid of liveSceneIds) scanScene(this.findScene(sid));
     }
 
     for (const [id, rec] of this.mediaElements.entries()) {
@@ -818,9 +853,9 @@ export class Compositor {
     }
   }
 
-  _onSceneActivated(sceneId) {
+  _onSceneActivated(sceneId, overrideScene = null) {
     this.sceneActivatedAt = performance.now();
-    const sc = this.findScene(sceneId);
+    const sc = overrideScene || this.findScene(sceneId);
     for (const src of getSceneSources(sc)) {
       this.animStartMap.set(src.id, this.sceneActivatedAt);
       if (src.type === "media" && src.restartOnShow !== false && src.url) {
@@ -885,16 +920,17 @@ export class Compositor {
       this.syncActiveSceneMedia();
     }
 
-    const activeScene = this.findScene(this.state.activeScene);
+    const activeScene = this.lockedProgramScene || this.findScene(this.state.activeScene);
 
-    if (this.outgoingSceneId) {
+    if (this.outgoingSceneId || this.outgoingSceneSnapshot) {
       const elapsed = now - this.transitionStart;
       const p = Math.min(1, elapsed / this.transitionDuration);
       if (p >= 1) {
         this.outgoingSceneId = null;
+        this.outgoingSceneSnapshot = null;
         this.drawScene(ctx, W, H, s, activeScene, now, true, null, true, 0);
       } else {
-        const outScene = this.findScene(this.outgoingSceneId);
+        const outScene = this.outgoingSceneSnapshot || this.findScene(this.outgoingSceneId);
         this.drawScene(this.prevCtx, W, H, s, outScene, now, true, null, true, 0);
         this.drawScene(ctx, W, H, s, activeScene, now, true, null, true, 0);
         this._compositeTransition(ctx, W, H, p, this.transitionStyle);

@@ -11,6 +11,11 @@ import {
   ENTRANCE_ANIMS,
   IDLE_ANIMS
 } from "./compositor.js";
+import {
+  renderTextTemplate,
+  renderClockWidget,
+  renderRichTextOverlay
+} from "./motion-graphics.js";
 import { DEFAULT_DSP, DSP_PRESETS } from "./audio.js";
 import { CAMERA_PRESETS } from "./device-picker.js";
 import { renderQrSvg } from "./qr.js";
@@ -60,6 +65,164 @@ export function createSourcePropsInspector({
   onToast
 }) {
   let ctx = null; // { sceneId, sourceId, tab }
+  let tplCatFilter = "all";
+  let clockCatFilter = "all";
+  let stageBackdrop = "dark"; // "dark" | "checker" | "stage"
+  let mgPreviewRaf = null;
+  let mgPreviewAnimStart = performance.now();
+
+  const stopMgPreviewLoop = () => {
+    if (mgPreviewRaf) {
+      cancelAnimationFrame(mgPreviewRaf);
+      mgPreviewRaf = null;
+    }
+  };
+
+  function drawStageBackdrop(c, W, H, mode) {
+    if (mode === "checker") {
+      c.fillStyle = "#18181f";
+      c.fillRect(0, 0, W, H);
+      c.fillStyle = "#22222c";
+      const cell = 18;
+      for (let y = 0; y < H; y += cell) {
+        for (let x = (Math.floor(y / cell) % 2) * cell; x < W; x += cell * 2) {
+          c.fillRect(x, y, cell, cell);
+        }
+      }
+    } else if (mode === "stage") {
+      const g = c.createLinearGradient(0, 0, W, H);
+      g.addColorStop(0, "#1e293b");
+      g.addColorStop(0.5, "#312e81");
+      g.addColorStop(1, "#0f172a");
+      c.fillStyle = g;
+      c.fillRect(0, 0, W, H);
+      const spot = c.createRadialGradient(W * 0.5, H * 0.3, 12, W * 0.5, H * 0.5, W * 0.55);
+      spot.addColorStop(0, "rgba(251, 191, 36, 0.22)");
+      spot.addColorStop(1, "rgba(0, 0, 0, 0)");
+      c.fillStyle = spot;
+      c.fillRect(0, 0, W, H);
+    } else {
+      const g = c.createRadialGradient(W * 0.5, H * 0.4, 20, W * 0.5, H * 0.5, W * 0.65);
+      g.addColorStop(0, "#13131b");
+      g.addColorStop(1, "#050508");
+      c.fillStyle = g;
+      c.fillRect(0, 0, W, H);
+      c.strokeStyle = "rgba(255,255,255,0.03)";
+      c.lineWidth = 1;
+      for (let gx = 40; gx < W; gx += 40) { c.beginPath(); c.moveTo(gx, 0); c.lineTo(gx, H); c.stroke(); }
+      for (let gy = 40; gy < H; gy += 40) { c.beginPath(); c.moveTo(0, gy); c.lineTo(W, gy); c.stroke(); }
+    }
+  }
+
+  function startMgPreviewLoop(getBoundSrc) {
+    stopMgPreviewLoop();
+    const canvas = $("mgStageCanvas");
+    if (!canvas) return;
+    const c = canvas.getContext("2d");
+    const W = canvas.width;
+    const H = canvas.height;
+    let lastDraw = 0;
+
+    const tick = (now) => {
+      if (!ctx || backdrop.hidden || ctx.tab !== "source" || !document.body.contains(canvas)) {
+        mgPreviewRaf = null;
+        return;
+      }
+      mgPreviewRaf = requestAnimationFrame(tick);
+      if (now - lastDraw < 30) return; // ~33 fps smooth preview without hogging CPU
+      lastDraw = now;
+
+      const src = getBoundSrc();
+      if (!src) return;
+      c.clearRect(0, 0, W, H);
+      drawStageBackdrop(c, W, H, stageBackdrop);
+
+      const s = 1.0;
+      if (src.type === "template") {
+        const st = src.templateStyle || "lower-third";
+        const isTall = st === "glass-title" || st === "quote-card" || st === "alert-toast" || st === "bible-lower-third";
+        const bw = Math.round(W * (isTall ? 0.80 : 0.86));
+        const bh = Math.round(H * (isTall ? 0.72 : 0.48));
+        const bx = Math.round((W - bw) / 2);
+        const by = Math.round((H - bh) / 2);
+        renderTextTemplate(c, bx, by, bw, bh, s, src, now, mgPreviewAnimStart);
+      } else if (src.type === "clock") {
+        const st = src.clockStyle || "flip-clock";
+        const isRound = ["analog-studio", "neon-ring", "cyber-hud", "countdown-ring"].includes(st);
+        const bw = isRound ? Math.round(H * 0.78) : Math.round(W * 0.66);
+        const bh = isRound ? Math.round(H * 0.78) : Math.round(H * 0.56);
+        const bx = Math.round((W - bw) / 2);
+        const by = Math.round((H - bh) / 2);
+        renderClockWidget(c, bx, by, bw, bh, s, src, now, compositor.state || {}, mgPreviewAnimStart);
+      } else if (src.type === "text") {
+        const bw = Math.round(W * 0.86);
+        const bh = Math.round(H * 0.56);
+        const bx = Math.round((W - bw) / 2);
+        const by = Math.round((H - bh) / 2);
+        renderRichTextOverlay(c, bx, by, bw, bh, 0.85, src, now, mgPreviewAnimStart);
+      }
+    };
+    mgPreviewRaf = requestAnimationFrame(tick);
+  }
+
+  function renderGalleryThumbnails(src) {
+    const now = performance.now();
+    // Render crisp real visual previews onto every template or clock thumbnail canvas!
+    sourcePane.querySelectorAll("canvas[data-tpl-thumb]").forEach((cv) => {
+      const styleKey = cv.dataset.tplThumb;
+      const meta = TEXT_TEMPLATES[styleKey];
+      const c = cv.getContext("2d");
+      const W = cv.width;
+      const H = cv.height;
+      c.clearRect(0, 0, W, H);
+      drawStageBackdrop(c, W, H, "dark");
+      const sampleSrc = {
+        ...src,
+        id: `thumb-${styleKey}`,
+        templateStyle: styleKey,
+        accentColor: meta?.accent || "#ef4444",
+        headline: src.headline || "Sunday Worship Live",
+        subline: src.subline || "Grace Sanctuary",
+        badge: src.badge || (styleKey === "sermon-point" ? "01" : styleKey === "subscribe-cta" ? "SUB" : "LIVE"),
+        animate: false,
+        animIn: "none",
+        idleAnim: "none"
+      };
+      const isTall = styleKey === "glass-title" || styleKey === "quote-card" || styleKey === "alert-toast" || styleKey === "bible-lower-third";
+      const padX = Math.round(W * 0.06);
+      const bh = Math.round(H * (isTall ? 0.78 : 0.60));
+      const by = Math.round((H - bh) / 2);
+      try {
+        renderTextTemplate(c, padX, by, W - padX * 2, bh, 0.44, sampleSrc, now, 0);
+      } catch { /* ignore individual thumb error */ }
+    });
+
+    sourcePane.querySelectorAll("canvas[data-clock-thumb]").forEach((cv) => {
+      const styleKey = cv.dataset.clockThumb;
+      const c = cv.getContext("2d");
+      const W = cv.width;
+      const H = cv.height;
+      c.clearRect(0, 0, W, H);
+      drawStageBackdrop(c, W, H, "dark");
+      const sampleSrc = {
+        ...src,
+        id: `cthumb-${styleKey}`,
+        clockStyle: styleKey,
+        accentColor: src.accentColor || "#3b82f6",
+        animate: false,
+        animIn: "none",
+        idleAnim: "none"
+      };
+      const isRound = ["analog-studio", "neon-ring", "cyber-hud", "countdown-ring"].includes(styleKey);
+      const bw = isRound ? Math.round(H * 0.84) : Math.round(W * 0.86);
+      const bh = isRound ? Math.round(H * 0.84) : Math.round(H * 0.68);
+      const bx = Math.round((W - bw) / 2);
+      const by = Math.round((H - bh) / 2);
+      try {
+        renderClockWidget(c, bx, by, bw, bh, 0.46, sampleSrc, now, compositor.state || { countdownSeconds: 300, countdownRemaining: 185 }, 0);
+      } catch { /* ignore */ }
+    });
+  }
 
   const backdrop = $("sourcePropsBackdrop");
   const titleEl = $("sourcePropsTitle");
@@ -82,6 +245,7 @@ export function createSourcePropsInspector({
   function switchTab(tab) {
     if (!ctx) return;
     ctx.tab = tab;
+    if (tab !== "source") stopMgPreviewLoop();
     $("propsTabBar").querySelectorAll(".d-tab").forEach((b) => {
       b.classList.toggle("active", b.dataset.ptab === tab);
     });
@@ -90,6 +254,14 @@ export function createSourcePropsInspector({
     if (filtersPane) filtersPane.classList.toggle("active", tab === "filters");
     resetBtn.hidden = tab === "source";
     resetBtn.textContent = tab === "filters" ? "Reset Filters" : "Reset Transform";
+    if (tab === "source") {
+      const info = currentSrc();
+      if (info && ["template", "clock", "text"].includes(info.src.type)) {
+        const boundSId = ctx.sceneId;
+        const boundSrcId = ctx.sourceId;
+        startMgPreviewLoop(() => getSceneSources(getScene(boundSId)).find((s) => s.id === boundSrcId) || null);
+      }
+    }
     if (tab === "transform") renderTransformTab();
     if (tab === "filters") renderFiltersTab();
   }
@@ -155,64 +327,101 @@ export function createSourcePropsInspector({
       const animSpeed = Number(src.animSpeed || 1);
       const bgOp = Number.isFinite(Number(src.bgOpacity)) ? Number(src.bgOpacity) : 0.90;
       const accentVal = src.accentColor || TEXT_TEMPLATES[style]?.accent || "#ef4444";
+      const tplEntries = Object.entries(TEXT_TEMPLATES);
+      const tplCats = [
+        ["all", `All (${tplEntries.length})`],
+        ["church", "Church"],
+        ["social", "Social & CTA"],
+        ["broadcast", "Broadcast"],
+        ["kinetic", "Kinetic"],
+        ["gaming", "Neon & Gaming"]
+      ];
+      const filteredTpls = tplCatFilter === "all" ? tplEntries : tplEntries.filter(([, t]) => (t.cat || "broadcast") === tplCatFilter);
       specificHtml = `
-        <div class="form-inline" style="justify-content:space-between">
-          <span class="field-hint">Animations play on scene switch, show/hide toggle, or instant replay.</span>
-          <button id="spTplReplayBtn" class="hw-btn sm primary" type="button">▶ Replay Animation</button>
-        </div>
-        <div class="form-grid-2">
-          <div class="form-group">
-            <label>Broadcast Template Style (10)</label>
-            <select id="spTplStyle" class="hw-select">
-              ${Object.entries(TEXT_TEMPLATES).map(([k, t]) => `<option value="${k}" ${k === style ? "selected" : ""}>${esc(t.label)}</option>`).join("")}
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Accent Color</label>
-            <div class="color-input-wrap">
-              <input id="spTplAccent" type="color" class="hw-color" value="${esc(accentVal)}" />
-              <span class="mono-val">${esc(accentVal)}</span>
+        <div class="mg-stage-card">
+          <div class="mg-stage-bar">
+            <div class="mg-stage-info">
+              <span class="mg-stage-dot"></span>
+              <span id="mgStageTitle" class="mg-stage-title">${esc(TEXT_TEMPLATES[style]?.label || "Template")}</span>
+              <span id="mgStageMeta" class="mg-stage-meta">${esc(ENTRANCE_ANIMS[animIn]?.label || animIn)} · ${esc(IDLE_ANIMS[idleAnim]?.label || idleAnim)}</span>
+            </div>
+            <div class="mg-stage-actions">
+              <div class="mg-bg-pills">
+                <button type="button" class="mg-bg-pill ${stageBackdrop === "dark" ? "active" : ""}" data-stage-bg="dark">Dark</button>
+                <button type="button" class="mg-bg-pill ${stageBackdrop === "checker" ? "active" : ""}" data-stage-bg="checker">Alpha</button>
+                <button type="button" class="mg-bg-pill ${stageBackdrop === "stage" ? "active" : ""}" data-stage-bg="stage">Stage</button>
+              </div>
+              <button id="spTplReplayBtn" class="hw-btn xs primary" type="button">▶ Replay</button>
             </div>
           </div>
+          <canvas id="mgStageCanvas" class="mg-stage-canvas" width="760" height="230"></canvas>
         </div>
-        <div class="form-group">
-          <label>Headline / Main Text</label>
-          <input id="spTplHead" class="hw-input" value="${esc(src.headline ?? "Pastor David Mensah")}" />
-        </div>
-        <div class="form-grid-2">
-          <div class="form-group">
-            <label>Subline / Attribution</label>
-            <input id="spTplSub" class="hw-input" value="${esc(src.subline ?? "Sunday Worship Service")}" />
+
+        <div class="mg-studio-split">
+          <div class="mg-gallery-col">
+            <div class="field-row">
+              <label>Visual Template Gallery (${tplEntries.length})</label>
+              <span class="field-hint">Click any preview to test live</span>
+            </div>
+            <div class="preset-chips mg-cat-bar" id="spTplCats">
+              ${tplCats.map(([cKey, cLbl]) => `<button type="button" class="chip-btn ${tplCatFilter === cKey ? "active" : ""}" data-tpl-cat="${cKey}">${esc(cLbl)}</button>`).join("")}
+            </div>
+            <div class="mg-visual-grid" id="spTplGallery">
+              ${filteredTpls.map(([k, t]) => `
+                <button type="button" class="mg-vcard ${k === style ? "active" : ""}" data-tpl-pick="${esc(k)}">
+                  <canvas class="mg-vthumb" width="260" height="104" data-tpl-thumb="${esc(k)}"></canvas>
+                  <div class="mg-vmeta">
+                    <span class="mg-tile-name">${esc(t.label)}</span>
+                    <span class="mg-tile-cat">${esc(t.cat || "broadcast")}</span>
+                  </div>
+                </button>
+              `).join("")}
+            </div>
           </div>
-          <div class="form-group">
-            <label>Badge Tag (Speaker / Live / @)</label>
-            <input id="spTplBadge" class="hw-input" value="${esc(src.badge ?? "SPEAKER")}" />
-          </div>
-        </div>
-        <div class="dsp-card">
-          <div class="dsp-card-head"><span class="dsp-card-title">Motion &amp; Broadcast Choreography</span></div>
-          <div class="form-grid-2">
+
+          <div class="mg-controls-col">
             <div class="form-group">
-              <label>Entrance Animation</label>
+              <label>Headline / Main Text</label>
+              <input id="spTplHead" class="hw-input" value="${esc(src.headline ?? "Pastor David Mensah")}" />
+            </div>
+            <div class="form-group">
+              <label>Subline / Attribution</label>
+              <input id="spTplSub" class="hw-input" value="${esc(src.subline ?? "Sunday Worship Service")}" />
+            </div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label>Badge Tag</label>
+                <input id="spTplBadge" class="hw-input" value="${esc(src.badge ?? "SPEAKER")}" />
+              </div>
+              <div class="form-group">
+                <label>Accent Color</label>
+                <div class="color-input-wrap">
+                  <input id="spTplAccent" type="color" class="hw-color" value="${esc(accentVal)}" />
+                  <span class="mono-val">${esc(accentVal)}</span>
+                </div>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>Entrance Animation (${Object.keys(ENTRANCE_ANIMS).length})</label>
               <select id="spTplAnimIn" class="hw-select">
                 ${Object.entries(ENTRANCE_ANIMS).map(([k, a]) => `<option value="${k}" ${k === animIn ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
               </select>
             </div>
             <div class="form-group">
-              <label>Continuous / Idle Motion</label>
+              <label>Idle Motion (${Object.keys(IDLE_ANIMS).length})</label>
               <select id="spTplIdle" class="hw-select">
                 ${Object.entries(IDLE_ANIMS).map(([k, a]) => `<option value="${k}" ${k === idleAnim ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
               </select>
             </div>
-          </div>
-          <div class="form-grid-2">
-            <div class="form-group">
-              <div class="field-row"><label>Animation Speed</label><span id="spTplSpeedVal" class="mono-val">${animSpeed.toFixed(2)}×</span></div>
-              <input id="spTplSpeed" type="range" min="0.5" max="2.0" step="0.1" value="${animSpeed}" class="h-slider" />
-            </div>
-            <div class="form-group">
-              <div class="field-row"><label>Card Background Opacity</label><span id="spTplBgVal" class="mono-val">${Math.round(bgOp * 100)}%</span></div>
-              <input id="spTplBg" type="range" min="0" max="1" step="0.05" value="${bgOp}" class="h-slider" />
+            <div class="form-grid-2">
+              <div class="form-group">
+                <div class="field-row"><label>Speed</label><span id="spTplSpeedVal" class="mono-val">${animSpeed.toFixed(2)}×</span></div>
+                <input id="spTplSpeed" type="range" min="0.5" max="2.0" step="0.1" value="${animSpeed}" class="h-slider" />
+              </div>
+              <div class="form-group">
+                <div class="field-row"><label>Bg Opacity</label><span id="spTplBgVal" class="mono-val">${Math.round(bgOp * 100)}%</span></div>
+                <input id="spTplBg" type="range" min="0" max="1" step="0.05" value="${bgOp}" class="h-slider" />
+              </div>
             </div>
           </div>
         </div>
@@ -223,83 +432,119 @@ export function createSourcePropsInspector({
       const use24 = src.hour24 !== undefined ? Boolean(src.hour24) : rawSt === "digital-24";
       const animIn = src.animate === false ? "none" : (src.animIn || "pop");
       const idleAnim = src.idleAnim || "sheen";
+      const clockEntries = Object.entries(CLOCK_STYLES);
+      const clockCats = [
+        ["all", `All (${clockEntries.length})`],
+        ["clock", "Clocks & Counters"],
+        ["timer", "Timers & Countdowns"]
+      ];
+      const filteredClocks = clockCatFilter === "all" ? clockEntries : clockEntries.filter(([, c]) => (c.cat || "clock") === clockCatFilter);
       specificHtml = `
-        <div class="form-inline" style="justify-content:space-between">
-          <span class="field-hint">Tabular precision digits · zero jitter on every tick</span>
-          <button id="spClockReplayBtn" class="hw-btn sm primary" type="button">▶ Replay Entrance</button>
-        </div>
-        <div class="form-grid-2">
-          <div class="form-group">
-            <label>Clock / Date Widget Style (7)</label>
-            <select id="spClockStyle" class="hw-select">
-              ${Object.entries(CLOCK_STYLES).map(([k, c]) => `<option value="${k}" ${k === st ? "selected" : ""}>${esc(c.label)}</option>`).join("")}
-            </select>
+        <div class="mg-stage-card">
+          <div class="mg-stage-bar">
+            <div class="mg-stage-info">
+              <span class="mg-stage-dot"></span>
+              <span id="mgStageTitle" class="mg-stage-title">${esc(CLOCK_STYLES[st]?.label || "Clock")}</span>
+              <span id="mgStageMeta" class="mg-stage-meta">Live 30fps Preview · ${esc(ENTRANCE_ANIMS[animIn]?.label || animIn)}</span>
+            </div>
+            <div class="mg-stage-actions">
+              <div class="mg-bg-pills">
+                <button type="button" class="mg-bg-pill ${stageBackdrop === "dark" ? "active" : ""}" data-stage-bg="dark">Dark</button>
+                <button type="button" class="mg-bg-pill ${stageBackdrop === "checker" ? "active" : ""}" data-stage-bg="checker">Alpha</button>
+                <button type="button" class="mg-bg-pill ${stageBackdrop === "stage" ? "active" : ""}" data-stage-bg="stage">Stage</button>
+              </div>
+              <button id="spClockReplayBtn" class="hw-btn xs primary" type="button">▶ Replay</button>
+            </div>
           </div>
-          <div class="form-group">
-            <label>Location / Header Label (optional)</label>
-            <input id="spClockLabel" class="hw-input" value="${esc(src.label || "")}" placeholder="e.g. LOCAL, ACCRA, SERMON" />
-          </div>
+          <canvas id="mgStageCanvas" class="mg-stage-canvas" width="760" height="230"></canvas>
         </div>
-        ${st === "stopwatch" ? `
-          <div class="dsp-card">
-            <div class="dsp-card-head">
-              <span class="dsp-card-title">Manual Service / Sermon Stopwatch</span>
-              <div class="form-inline">
-                <button id="spSwToggleBtn" class="hw-btn sm primary" type="button">${src.manualRunning ? "⏸ Pause" : "▶ Start"}</button>
-                <button id="spSwResetBtn" class="hw-btn sm" type="button">↺ Reset</button>
+
+        <div class="mg-studio-split">
+          <div class="mg-gallery-col">
+            <div class="field-row">
+              <label>Visual Clock &amp; Counter Gallery (${clockEntries.length})</label>
+              <span class="field-hint">Click any clock to preview live</span>
+            </div>
+            <div class="preset-chips mg-cat-bar" id="spClockCats">
+              ${clockCats.map(([cKey, cLbl]) => `<button type="button" class="chip-btn ${clockCatFilter === cKey ? "active" : ""}" data-clock-cat="${cKey}">${esc(cLbl)}</button>`).join("")}
+            </div>
+            <div class="mg-visual-grid" id="spClockGallery">
+              ${filteredClocks.map(([k, c]) => `
+                <button type="button" class="mg-vcard ${k === st ? "active" : ""}" data-clock-pick="${esc(k)}">
+                  <canvas class="mg-vthumb" width="260" height="104" data-clock-thumb="${esc(k)}"></canvas>
+                  <div class="mg-vmeta">
+                    <span class="mg-tile-name">${esc(c.label)}</span>
+                    <span class="mg-tile-cat">${esc(c.cat === "timer" ? "timer / countdown" : "live clock")}</span>
+                  </div>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+
+          <div class="mg-controls-col">
+            <div class="form-group">
+              <label>Header / Location Label</label>
+              <input id="spClockLabel" class="hw-input" value="${esc(src.label || "")}" placeholder="e.g. LOCAL, ACCRA, STARTING IN" />
+            </div>
+            ${st === "stopwatch" ? `
+              <div class="dsp-card">
+                <div class="dsp-card-head">
+                  <span class="dsp-card-title">Service Stopwatch</span>
+                  <div class="form-inline">
+                    <button id="spSwToggleBtn" class="hw-btn xs primary" type="button">${src.manualRunning ? "⏸ Pause" : "▶ Start"}</button>
+                    <button id="spSwResetBtn" class="hw-btn xs" type="button">↺ Reset</button>
+                  </div>
+                </div>
+              </div>
+            ` : (st === "countdown-ring" || st === "countdown-flip") ? `
+              <div class="field-hint">Synced live to B5 Stream's service Countdown timer.</div>
+            ` : `
+              <label class="toggle-row">
+                <div><div class="toggle-title">24-Hour Format</div></div>
+                <input id="spClock24" type="checkbox" class="hw-switch" ${use24 ? "checked" : ""} />
+              </label>
+              <label class="toggle-row">
+                <div><div class="toggle-title">Show Seconds</div></div>
+                <input id="spClockSec" type="checkbox" class="hw-switch" ${src.showSeconds !== false ? "checked" : ""} />
+              </label>
+              <label class="toggle-row">
+                <div><div class="toggle-title">Show Date / Calendar</div></div>
+                <input id="spClockDate" type="checkbox" class="hw-switch" ${src.showDate !== false ? "checked" : ""} />
+              </label>
+            `}
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label>Accent</label>
+                <div class="color-input-wrap">
+                  <input id="spClockAccent" type="color" class="hw-color" value="${esc(src.accentColor || "#3b82f6")}" />
+                  <span class="mono-val">${esc(src.accentColor || "#3b82f6")}</span>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>Digits</label>
+                <div class="color-input-wrap">
+                  <input id="spClockColor" type="color" class="hw-color" value="${esc(src.color || "#fafafa")}" />
+                  <span class="mono-val">${esc(src.color || "#fafafa")}</span>
+                </div>
               </div>
             </div>
-            <div class="field-hint">Starts automatically when you Go Live, or run it manually anytime for sermons &amp; segments.</div>
-          </div>
-        ` : `
-          <div class="form-grid-2">
-            <label class="toggle-row">
-              <div><div class="toggle-title">24-Hour Format</div></div>
-              <input id="spClock24" type="checkbox" class="hw-switch" ${use24 ? "checked" : ""} />
-            </label>
-            <label class="toggle-row">
-              <div><div class="toggle-title">Show Seconds</div></div>
-              <input id="spClockSec" type="checkbox" class="hw-switch" ${src.showSeconds !== false ? "checked" : ""} />
-            </label>
-          </div>
-          <label class="toggle-row">
-            <div><div class="toggle-title">Show Date Line / Calendar</div><div class="toggle-sub">Displays live day &amp; month alongside the clock</div></div>
-            <input id="spClockDate" type="checkbox" class="hw-switch" ${src.showDate !== false ? "checked" : ""} />
-          </label>
-        `}
-        <div class="form-grid-2">
-          <div class="form-group">
-            <label>Accent Color</label>
-            <div class="color-input-wrap">
-              <input id="spClockAccent" type="color" class="hw-color" value="${esc(src.accentColor || "#3b82f6")}" />
-              <span class="mono-val">${esc(src.accentColor || "#3b82f6")}</span>
+            <div class="form-group">
+              <label>Entrance Animation (${Object.keys(ENTRANCE_ANIMS).length - 1})</label>
+              <select id="spClockAnimIn" class="hw-select">
+                ${Object.entries(ENTRANCE_ANIMS).filter(([k]) => k !== "typewriter").map(([k, a]) => `<option value="${k}" ${k === animIn ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Idle Motion (${Object.keys(IDLE_ANIMS).length})</label>
+              <select id="spClockIdle" class="hw-select">
+                ${Object.entries(IDLE_ANIMS).map(([k, a]) => `<option value="${k}" ${k === idleAnim ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <div class="field-row"><label>Bg Opacity</label><span id="spClockBgVal" class="mono-val">${Math.round((src.bgOpacity ?? 0.86) * 100)}%</span></div>
+              <input id="spClockBg" type="range" min="0" max="1" step="0.05" value="${Number(src.bgOpacity ?? 0.86)}" class="h-slider" />
             </div>
           </div>
-          <div class="form-group">
-            <label>Digit / Hand Color</label>
-            <div class="color-input-wrap">
-              <input id="spClockColor" type="color" class="hw-color" value="${esc(src.color || "#fafafa")}" />
-              <span class="mono-val">${esc(src.color || "#fafafa")}</span>
-            </div>
-          </div>
-        </div>
-        <div class="form-grid-2">
-          <div class="form-group">
-            <label>Entrance Animation</label>
-            <select id="spClockAnimIn" class="hw-select">
-              ${Object.entries(ENTRANCE_ANIMS).filter(([k]) => k !== "typewriter").map(([k, a]) => `<option value="${k}" ${k === animIn ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Idle Motion</label>
-            <select id="spClockIdle" class="hw-select">
-              ${Object.entries(IDLE_ANIMS).map(([k, a]) => `<option value="${k}" ${k === idleAnim ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
-            </select>
-          </div>
-        </div>
-        <div class="form-group">
-          <div class="field-row"><label>Background Opacity</label><span id="spClockBgVal" class="mono-val">${Math.round((src.bgOpacity ?? 0.86) * 100)}%</span></div>
-          <input id="spClockBg" type="range" min="0" max="1" step="0.05" value="${Number(src.bgOpacity ?? 0.86)}" class="h-slider" />
         </div>
       `;
     } else if (src.type === "playlist") {
@@ -434,6 +679,24 @@ export function createSourcePropsInspector({
       `;
     } else if (src.type === "text") {
       specificHtml = `
+        <div class="mg-stage-card">
+          <div class="mg-stage-bar">
+            <div class="mg-stage-info">
+              <span class="mg-stage-dot"></span>
+              <span class="mg-stage-title">Live Animated Text Preview</span>
+              <span class="mg-stage-meta">${esc(ENTRANCE_ANIMS[src.animIn || "none"]?.label || "Instant")} · ${esc(IDLE_ANIMS[src.idleAnim || "none"]?.label || "Static")}</span>
+            </div>
+            <div class="mg-stage-actions">
+              <div class="mg-bg-pills">
+                <button type="button" class="mg-bg-pill ${stageBackdrop === "dark" ? "active" : ""}" data-stage-bg="dark">Dark</button>
+                <button type="button" class="mg-bg-pill ${stageBackdrop === "checker" ? "active" : ""}" data-stage-bg="checker">Alpha</button>
+                <button type="button" class="mg-bg-pill ${stageBackdrop === "stage" ? "active" : ""}" data-stage-bg="stage">Stage</button>
+              </div>
+              <button id="spTextReplayTopBtn" class="hw-btn xs primary" type="button">▶ Replay</button>
+            </div>
+          </div>
+          <canvas id="mgStageCanvas" class="mg-stage-canvas" width="760" height="190"></canvas>
+        </div>
         <div class="form-group">
           <label>Text Content (multiline supported)</label>
           <textarea id="spTextBody" class="hw-textarea" placeholder="Enter broadcast title or scrolling ticker text…">${esc(src.text ?? "Your Broadcast Title")}</textarea>
@@ -629,51 +892,111 @@ export function createSourcePropsInspector({
         onToast("Requested stream from paired phone…", "info", 1800);
       };
     } else if (src.type === "template") {
-      $("spTplReplayBtn").onclick = () => compositor.replayAnimation(boundSourceId);
-      $("spTplStyle").onchange = (e) => {
-        const nextStyle = e.target.value;
-        const accent = TEXT_TEMPLATES[nextStyle]?.accent || src.accentColor;
-        commit({ templateStyle: nextStyle, accentColor: accent }, true);
+      const replayBoth = () => {
+        mgPreviewAnimStart = performance.now();
         compositor.replayAnimation(boundSourceId);
-        renderSourceTab();
       };
+      $("spTplReplayBtn").onclick = replayBoth;
+      sourcePane.querySelectorAll("[data-stage-bg]").forEach((b) => {
+        b.onclick = () => {
+          stageBackdrop = b.dataset.stageBg || "dark";
+          sourcePane.querySelectorAll("[data-stage-bg]").forEach((x) => x.classList.toggle("active", x === b));
+        };
+      });
+      $("spTplCats")?.querySelectorAll("[data-tpl-cat]").forEach((btn) => {
+        btn.onclick = () => {
+          tplCatFilter = btn.dataset.tplCat || "all";
+          renderSourceTab();
+        };
+      });
+      $("spTplGallery")?.querySelectorAll("[data-tpl-pick]").forEach((btn) => {
+        btn.onclick = () => {
+          const nextStyle = btn.dataset.tplPick;
+          const accent = TEXT_TEMPLATES[nextStyle]?.accent || src.accentColor;
+          commit({ templateStyle: nextStyle, accentColor: accent }, true);
+          replayBoth();
+          $("spTplGallery")?.querySelectorAll("[data-tpl-pick]").forEach((x) => x.classList.toggle("active", x === btn));
+          if ($("spTplAccent")) {
+            $("spTplAccent").value = accent;
+            if ($("spTplAccent").nextElementSibling) $("spTplAccent").nextElementSibling.textContent = accent;
+          }
+          if ($("mgStageTitle")) $("mgStageTitle").textContent = TEXT_TEMPLATES[nextStyle]?.label || nextStyle;
+        };
+      });
       $("spTplAccent").oninput = (e) => { updateColorLabel(e); commit({ accentColor: e.target.value }); };
       $("spTplHead").oninput = (e) => commit({ headline: e.target.value });
       $("spTplSub").oninput = (e) => commit({ subline: e.target.value });
       $("spTplBadge").oninput = (e) => commit({ badge: e.target.value });
       $("spTplAnimIn").onchange = (e) => {
         commit({ animIn: e.target.value, animate: e.target.value !== "none" }, true);
-        compositor.replayAnimation(boundSourceId);
+        replayBoth();
+        if ($("mgStageMeta")) $("mgStageMeta").textContent = `${ENTRANCE_ANIMS[e.target.value]?.label || e.target.value} · ${IDLE_ANIMS[$("spTplIdle")?.value || "sheen"]?.label || ""}`;
       };
-      $("spTplIdle").onchange = (e) => commit({ idleAnim: e.target.value }, true);
+      $("spTplIdle").onchange = (e) => {
+        commit({ idleAnim: e.target.value }, true);
+        if ($("mgStageMeta")) $("mgStageMeta").textContent = `${ENTRANCE_ANIMS[$("spTplAnimIn")?.value || "choreographed"]?.label || ""} · ${IDLE_ANIMS[e.target.value]?.label || e.target.value}`;
+      };
       $("spTplSpeed").oninput = (e) => {
         const v = Number(e.target.value);
         $("spTplSpeedVal").textContent = `${v.toFixed(2)}×`;
         commit({ animSpeed: v });
-        compositor.replayAnimation(boundSourceId);
+        replayBoth();
       };
       $("spTplBg").oninput = (e) => {
         $("spTplBgVal").textContent = `${Math.round(Number(e.target.value) * 100)}%`;
         commit({ bgOpacity: Number(e.target.value) });
       };
+      renderGalleryThumbnails(src);
+      mgPreviewAnimStart = performance.now();
+      startMgPreviewLoop(getBoundSrc);
     } else if (src.type === "clock") {
-      $("spClockReplayBtn").onclick = () => compositor.replayAnimation(boundSourceId);
-      $("spClockStyle").onchange = (e) => {
-        const nextStyle = e.target.value;
-        const patch = { clockStyle: nextStyle };
-        const cur = currentSrc();
-        if (cur) {
-          const curTr = normalizeTransform(cur.src, cur.sources);
-          if ((nextStyle === "analog-studio" || nextStyle === "neon-ring") && curTr.w > curTr.h * 1.45) {
-            patch.transform = { ...curTr, w: 0.19, h: 0.34 };
-          } else if ((nextStyle === "flip-clock" || nextStyle === "date-bar" || nextStyle === "studio-digital") && curTr.h > curTr.w * 1.2) {
-            patch.transform = { ...curTr, w: 0.28, h: 0.15 };
-          }
-        }
-        commit(patch, true);
+      const replayBoth = () => {
+        mgPreviewAnimStart = performance.now();
         compositor.replayAnimation(boundSourceId);
-        renderSourceTab();
       };
+      $("spClockReplayBtn").onclick = replayBoth;
+      sourcePane.querySelectorAll("[data-stage-bg]").forEach((b) => {
+        b.onclick = () => {
+          stageBackdrop = b.dataset.stageBg || "dark";
+          sourcePane.querySelectorAll("[data-stage-bg]").forEach((x) => x.classList.toggle("active", x === b));
+        };
+      });
+      $("spClockCats")?.querySelectorAll("[data-clock-cat]").forEach((btn) => {
+        btn.onclick = () => {
+          clockCatFilter = btn.dataset.clockCat || "all";
+          renderSourceTab();
+        };
+      });
+      $("spClockGallery")?.querySelectorAll("[data-clock-pick]").forEach((btn) => {
+        btn.onclick = () => {
+          const nextStyle = btn.dataset.clockPick;
+          const patch = { clockStyle: nextStyle };
+          const cur = currentSrc();
+          if (cur) {
+            const curTr = normalizeTransform(cur.src, cur.sources);
+            const isRound = ["analog-studio", "neon-ring", "cyber-hud", "countdown-ring"].includes(nextStyle);
+            const isWide = ["flip-clock", "date-bar", "studio-digital", "odometer-roll", "retro-led", "dual-timezone", "minimal-pill-clock", "countdown-flip"].includes(nextStyle);
+            if (isRound && curTr.w > curTr.h * 1.45) {
+              patch.transform = { ...curTr, w: 0.19, h: 0.34 };
+            } else if (isWide && curTr.h > curTr.w * 1.2) {
+              patch.transform = { ...curTr, w: 0.28, h: 0.15 };
+            }
+          }
+          commit(patch, true);
+          replayBoth();
+          const prevWasTimer = ["stopwatch", "countdown-ring", "countdown-flip"].includes(src.clockStyle);
+          const nextIsTimer = ["stopwatch", "countdown-ring", "countdown-flip"].includes(nextStyle);
+          if (prevWasTimer !== nextIsTimer || nextStyle === "stopwatch" || src.clockStyle === "stopwatch") {
+            renderSourceTab();
+          } else {
+            $("spClockGallery")?.querySelectorAll("[data-clock-pick]").forEach((x) => x.classList.toggle("active", x === btn));
+            if ($("mgStageTitle")) $("mgStageTitle").textContent = CLOCK_STYLES[nextStyle]?.label || nextStyle;
+          }
+        };
+      });
+      renderGalleryThumbnails(src);
+      mgPreviewAnimStart = performance.now();
+      startMgPreviewLoop(getBoundSrc);
       $("spClockLabel").oninput = (e) => commit({ label: e.target.value });
       if ($("spClock24")) $("spClock24").onchange = (e) => commit({ hour24: e.target.checked }, true);
       if ($("spClockSec")) $("spClockSec").onchange = (e) => commit({ showSeconds: e.target.checked }, true);
@@ -815,6 +1138,18 @@ export function createSourcePropsInspector({
       $("spMediaLoop").onchange = (e) => commit({ loop: e.target.checked }, true);
       $("spMediaRestartShow").onchange = (e) => commit({ restartOnShow: e.target.checked }, true);
     } else if (src.type === "text") {
+      if ($("spTextReplayTopBtn")) {
+        $("spTextReplayTopBtn").onclick = () => {
+          mgPreviewAnimStart = performance.now();
+          compositor.replayAnimation(boundSourceId);
+        };
+      }
+      sourcePane.querySelectorAll("[data-stage-bg]").forEach((b) => {
+        b.onclick = () => {
+          stageBackdrop = b.dataset.stageBg || "dark";
+          sourcePane.querySelectorAll("[data-stage-bg]").forEach((x) => x.classList.toggle("active", x === b));
+        };
+      });
       $("spTextBody").oninput = (e) => commit({ text: e.target.value });
       $("spFontFamily").onchange = (e) => commit({ fontFamily: e.target.value }, true);
       $("spTextAlign").onchange = (e) => commit({ align: e.target.value }, true);
@@ -825,9 +1160,18 @@ export function createSourcePropsInspector({
       $("spBgOpacity").oninput = (e) => commit({ bgOpacity: Number(e.target.value) });
       $("spOutlineWidth").oninput = (e) => { $("spOutlineVal").textContent = `${e.target.value} px`; commit({ outlineWidth: Number(e.target.value) }); };
       $("spTextShadow").onchange = (e) => commit({ shadow: e.target.checked }, true);
-      $("spTextReplayBtn").onclick = () => compositor.replayAnimation(boundSourceId);
-      $("spTextAnimIn").onchange = (e) => { commit({ animIn: e.target.value }, true); compositor.replayAnimation(boundSourceId); };
+      $("spTextReplayBtn").onclick = () => {
+        mgPreviewAnimStart = performance.now();
+        compositor.replayAnimation(boundSourceId);
+      };
+      $("spTextAnimIn").onchange = (e) => {
+        commit({ animIn: e.target.value }, true);
+        mgPreviewAnimStart = performance.now();
+        compositor.replayAnimation(boundSourceId);
+      };
       $("spTextIdle").onchange = (e) => commit({ idleAnim: e.target.value }, true);
+      mgPreviewAnimStart = performance.now();
+      startMgPreviewLoop(getBoundSrc);
     } else if (src.type === "color") {
       $("spColorMode").onchange = (e) => commit({ colorMode: e.target.value }, true);
       $("spColor1").oninput = (e) => { updateColorLabel(e); commit({ color1: e.target.value }); };
@@ -1097,6 +1441,8 @@ export function createSourcePropsInspector({
     }
   };
   const close = () => {
+    stopMgPreviewLoop();
+    backdrop.querySelector(".hw-modal")?.classList.remove("mg-wide");
     backdrop.hidden = true;
     ctx = null;
   };
@@ -1113,6 +1459,7 @@ export function createSourcePropsInspector({
       const visual = isVisualSource(info.src);
       transformTabBtn.hidden = !visual;
       if (filtersTabBtn) filtersTabBtn.hidden = !visual;
+      backdrop.querySelector(".hw-modal")?.classList.toggle("mg-wide", ["template", "clock", "text"].includes(info.src.type));
       backdrop.hidden = false;
       renderSourceTab();
       switchTab(visual ? tab : "source");

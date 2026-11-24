@@ -7,6 +7,15 @@ import net from "node:net";
 import { normalizeReference, BibleService } from "../server/bible.js";
 import { buildFfmpegArgs, buildRtmpUrl, parseFfmpegStats, parseRtmpFailure, redactStreamKeys, computeStreamHealth, testRtmpDestination } from "../server/ffmpeg.js";
 import { DEFAULT_DSP, DSP_PRESETS } from "../web/audio.js";
+import {
+  TEXT_TEMPLATES,
+  CLOCK_STYLES,
+  ENTRANCE_ANIMS,
+  IDLE_ANIMS,
+  renderTextTemplate,
+  renderClockWidget,
+  renderRichTextOverlay
+} from "../web/motion-graphics.js";
 import { validateNetcamUrl } from "../server/netcam.js";
 import { ReplayBuffer } from "../server/replay.js";
 import { Store, validateRecordingsDir } from "../server/store.js";
@@ -77,6 +86,99 @@ test("Broadcast audio DSP defaults and church presets expose HPF, De-Esser, Gate
   assert.ok(DSP_PRESETS.sermon.hpfEnabled && DSP_PRESETS.sermon.deEsserEnabled && DSP_PRESETS.sermon.compMakeupDb > 0);
   assert.ok(DSP_PRESETS.worship.hpfEnabled && DSP_PRESETS.worship.gateEnabled === false);
   assert.ok(DSP_PRESETS.soundboard.hpfEnabled && DSP_PRESETS.soundboard.gateEnabled === false);
+});
+
+test("All 26 animated templates, 14 clocks, 20 entrances, and 10 idle animations render cleanly without errors", () => {
+  const gradStub = { addColorStop() {} };
+  const makeMockCtx = () => ({
+    globalAlpha: 1,
+    fillStyle: "#fff",
+    strokeStyle: "#fff",
+    lineWidth: 1,
+    lineCap: "butt",
+    font: "",
+    textAlign: "left",
+    textBaseline: "middle",
+    shadowColor: "",
+    shadowBlur: 0,
+    shadowOffsetY: 0,
+    filter: "none",
+    save() {},
+    restore() {},
+    beginPath() {},
+    closePath() {},
+    clip() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    arcTo() {},
+    bezierCurveTo() {},
+    rect() {},
+    fill() {},
+    stroke() {},
+    fillRect() {},
+    strokeRect() {},
+    fillText() {},
+    strokeText() {},
+    translate() {},
+    scale() {},
+    rotate() {},
+    transform() {},
+    setLineDash() {},
+    measureText: (txt) => ({ width: String(txt || "").length * 10 }),
+    createLinearGradient: () => gradStub,
+    createRadialGradient: () => gradStub
+  });
+
+  const tplKeys = Object.keys(TEXT_TEMPLATES);
+  const clockKeys = Object.keys(CLOCK_STYLES);
+  const entKeys = Object.keys(ENTRANCE_ANIMS);
+  const idleKeys = Object.keys(IDLE_ANIMS);
+
+  assert.ok(tplKeys.length >= 26, `Expected >=26 templates, got ${tplKeys.length}`);
+  assert.ok(clockKeys.length >= 14, `Expected >=14 clocks, got ${clockKeys.length}`);
+  assert.ok(entKeys.length >= 20, `Expected >=20 entrances, got ${entKeys.length}`);
+  assert.ok(idleKeys.length >= 10, `Expected >=10 idle anims, got ${idleKeys.length}`);
+
+  const ctx = makeMockCtx();
+  for (const style of tplKeys) {
+    for (const animIn of ["choreographed", "bounce-in", "glitch-in", "split-curtain", "typewriter"]) {
+      for (const t of [0, 220, 1200]) {
+        renderTextTemplate(ctx, 40, 500, 620, 110, 1, {
+          id: `tpl-${style}`,
+          templateStyle: style,
+          headline: "Sunday Worship Live",
+          subline: "Grace Sanctuary · John 3:16",
+          badge: "LIVE",
+          animIn,
+          idleAnim: "sheen"
+        }, 1000 + t, 1000);
+      }
+    }
+  }
+
+  for (const animIn of entKeys) {
+    for (const idleAnim of idleKeys) {
+      renderRichTextOverlay(ctx, 40, 40, 400, 90, 1, {
+        text: "Welcome to Church\nLive Stream",
+        animIn,
+        idleAnim
+      }, 1300, 1000);
+    }
+  }
+
+  const fakeState = { streaming: true, recording: false, startedAt: Date.now() - 42000, countdownSeconds: 300, countdownRemaining: 45, countdownRunning: true };
+  for (const clockStyle of clockKeys) {
+    renderClockWidget(ctx, 900, 40, 260, 120, 1, {
+      id: `clk-${clockStyle}`,
+      clockStyle,
+      label: "LIVE",
+      showSeconds: true,
+      showDate: true,
+      animIn: "pop",
+      idleAnim: "sheen"
+    }, 1500, fakeState, 1000);
+  }
 });
 
 test("buildFfmpegArgs uses tee muxer for multistream + local recording", () => {
