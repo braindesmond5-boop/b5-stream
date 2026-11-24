@@ -29,6 +29,7 @@ export function createDefaultConfig() {
     globalMic2: "disabled", // OBS-style Global Mic/Aux 2 ("disabled" | deviceId)
     studioModeDefault: false,
     confirmLive: true,
+    autoReconnect: true,
     keepAwakeEnabled: true,
     masterLimiter: true,
     downscaleQuality: "high",

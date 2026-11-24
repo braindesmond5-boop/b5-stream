@@ -1,6 +1,8 @@
 // Hardware-accelerated FFmpeg streaming & recording pipeline for B5 Stream.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
+import tls from "node:tls";
 import path from "node:path";
 import ffmpegStatic from "ffmpeg-static";
 
@@ -34,6 +36,56 @@ export function buildRtmpUrl(dest) {
   return key ? `${base}/${key}` : base;
 }
 
+export function testRtmpDestination(dest, timeoutMs = 6500) {
+  const id = dest?.id || "";
+  const name = dest?.name || "RTMP Channel";
+  const hasKey = Boolean(String(dest?.key || "").trim());
+  const rawUrl = String(dest?.url || "").trim();
+  if (!rawUrl) {
+    return Promise.resolve({ id, name, ok: false, latencyMs: null, hasKey, detail: "Missing Server URL" });
+  }
+  let parsed;
+  try {
+    buildRtmpUrl({ ...dest, key: dest?.key || "probe" });
+    parsed = new URL(rawUrl);
+  } catch (err) {
+    return Promise.resolve({ id, name, ok: false, latencyMs: null, hasKey, detail: err?.message || "Invalid RTMP URL" });
+  }
+  const isTls = parsed.protocol.toLowerCase() === "rtmps:";
+  const port = Number(parsed.port) || (isTls ? 443 : 1935);
+  const host = parsed.hostname;
+  if (!host) {
+    return Promise.resolve({ id, name, ok: false, latencyMs: null, hasKey, detail: "Missing hostname" });
+  }
+
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    let settled = false;
+    const sock = isTls
+      ? tls.connect({ host, port, servername: host, timeout: timeoutMs })
+      : net.connect({ host, port, timeout: timeoutMs });
+    const done = (ok, detail) => {
+      if (settled) return;
+      settled = true;
+      const latencyMs = Date.now() - t0;
+      try { sock.destroy(); } catch { /* ignore */ }
+      resolve({ id, name, ok, latencyMs: ok ? latencyMs : null, hasKey, detail });
+    };
+    sock.on(isTls ? "secureConnect" : "connect", () => {
+      const ms = Date.now() - t0;
+      const protoLabel = isTls ? "RTMPS/TLS" : "RTMP";
+      const keyNote = hasKey ? "" : " (stream key empty)";
+      done(true, `Reachable · ${ms} ms · ${protoLabel}${keyNote}`);
+    });
+    sock.on("timeout", () => done(false, `Timed out connecting to ${host}:${port}`));
+    sock.on("error", (err) => {
+      const firstSub = Array.isArray(err?.errors) && err.errors.length ? err.errors[0] : null;
+      const reason = err?.message || firstSub?.message || err?.code || `Failed to reach ${host}:${port}`;
+      done(false, reason);
+    });
+  });
+}
+
 export function buildFfmpegArgs({
   destinations = [],
   recordFile = "",
@@ -63,8 +115,8 @@ export function buildFfmpegArgs({
   const useVideoToolbox = (encoder === "auto" || encoder === "videotoolbox") && platform === "darwin";
 
   const videoArgs = useVideoToolbox
-    ? ["-c:v", "h264_videotoolbox", "-allow_sw", "1", "-realtime", "1", "-b:v", `${safeBitrate}k`, "-maxrate", `${safeBitrate}k`, "-bufsize", `${safeBitrate * 2}k`, "-pix_fmt", "yuv420p", "-r", String(safeFps), "-g", String(gop)]
-    : ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-b:v", `${safeBitrate}k`, "-maxrate", `${safeBitrate}k`, "-bufsize", `${safeBitrate * 2}k`, "-pix_fmt", "yuv420p", "-r", String(safeFps), "-g", String(gop)];
+    ? ["-c:v", "h264_videotoolbox", "-profile:v", "high", "-allow_sw", "1", "-realtime", "1", "-b:v", `${safeBitrate}k`, "-maxrate", `${safeBitrate}k`, "-bufsize", `${safeBitrate * 2}k`, "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-r", String(safeFps), "-g", String(gop)]
+    : ["-c:v", "libx264", "-profile:v", "high", "-preset", "ultrafast", "-tune", "zerolatency", "-b:v", `${safeBitrate}k`, "-maxrate", `${safeBitrate}k`, "-bufsize", `${safeBitrate * 2}k`, "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-r", String(safeFps), "-g", String(gop), "-keyint_min", String(gop), "-sc_threshold", "0"];
 
   const baseArgs = [
     "-hide_banner",
@@ -74,6 +126,7 @@ export function buildFfmpegArgs({
     "-i", "pipe:0",
     ...videoArgs,
     "-c:a", "aac",
+    "-profile:a", "aac_low",
     "-b:a", `${safeAudioBitrate}k`,
     "-ar", String(safeSampleRate),
     "-ac", String(Number(audioChannels) === 1 ? 1 : 2)

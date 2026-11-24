@@ -1,11 +1,12 @@
 // B5 Stream — OBS-Class Broadcast Studio Controller
 // Interactive Canvas Gizmos + 12-Type Source Library + Multi-Cam + 4-Channel Pro Audio DSP + Undo/Redo.
 import { Compositor, getSceneSources, isVisualSource, normalizeTransform, DEFAULT_TRANSFORM } from "./compositor.js";
-import { AudioMixer, gainToDbString } from "./audio.js";
+import { AudioMixer, gainToDbString, DSP_PRESETS } from "./audio.js";
 import { StageEditor } from "./stage-editor.js";
 import { DrawEngine } from "./draw-mode.js";
 import { createSourcePropsInspector, createAudioDspInspector, uploadAssetFile } from "./inspectors.js";
 import { nativeBridge, CAMERA_PRESETS, createHardwareSourcePicker } from "./device-picker.js";
+import { createHelpGuide } from "./help-guide.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -583,12 +584,73 @@ const stageEditor = new StageEditor({
   onDropFiles: (files) => handleDroppedFiles(files)
 });
 
+const helpGuide = createHelpGuide({
+  getConfig: () => config,
+  getState: () => state,
+  getReadiness: () => {
+    const armed = getArmedDestinations();
+    return {
+      hasCamera: cameraRegistry.size > 0,
+      camCount: cameraRegistry.size,
+      hasMic: micRegistry.size > 0,
+      micCount: micRegistry.size,
+      hasAudioDsp: mixer.hasActiveDsp("mic"),
+      hasStreamKey: armed.length > 0,
+      armedNames: armed.map((d) => d.name)
+    };
+  },
+  mixer,
+  onOpenSettings: (tab) => openSettingsDrawer(tab),
+  onOpenDsp: (ch) => dspInspector.open(ch || "mic"),
+  onApplyAudioPreset: (ch, presetKey) => {
+    const preset = DSP_PRESETS[presetKey];
+    if (!preset) return;
+    const { label, ...vals } = preset;
+    mixer.ensureContext();
+    const next = mixer.setDsp(ch, vals);
+    try { localStorage.setItem(`b5s.dsp.${ch}`, JSON.stringify(next)); } catch {}
+    updateDspBadges();
+    toast(`Audio preset applied: ${label}`, "success", 2400);
+  },
+  onApplyStreamProfile: async (profileKey, { enableSafety = false } = {}) => {
+    const prof = STREAM_QUALITY_PROFILES[profileKey];
+    if (!prof) return;
+    const patch = {
+      resolution: prof.res,
+      fps: prof.fps,
+      bitrateKbps: prof.bitrate,
+      audioBitrateKbps: prof.audio,
+      keyframeSec: prof.keyframe
+    };
+    if (enableSafety) {
+      patch.recordLocal = true;
+      patch.autoReconnect = true;
+      patch.keepAwakeEnabled = true;
+      patch.masterLimiter = true;
+    }
+    const res = await api("/api/config", { method: "POST", body: patch });
+    config = res.config;
+    compositor.update(config, state);
+    renderConfig();
+    renderState();
+    if (!enableSafety) toast(`Applied ${prof.label} (${prof.bitrate}k video · ${prof.audio}k AAC)`, "success", 2800);
+  },
+  onRunConnectionTest: () => { $("testRtmpConnBtn")?.click(); },
+  onOpenAddCamera: () => hardwarePicker.open("camera"),
+  onRescanHardware: () => refreshDevices({ quiet: false }),
+  onToggleStudioMode: () => setStudioMode(!studioMode),
+  onOpenProjector: () => openProjectorWindow(),
+  onOpenShortcuts: () => { $("shortcutsBackdrop").hidden = false; },
+  onToast: (m, t, d) => toast(m, t, d)
+});
+
 function isAnyModalOpen() {
   return !$("sceneModalBackdrop").hidden ||
     !$("addSourceBackdrop").hidden ||
     sourceProps.isOpen() ||
     hardwarePicker.isOpen() ||
     dspInspector.isOpen() ||
+    helpGuide.isOpen() ||
     !$("confirmBackdrop").hidden ||
     !$("shortcutsBackdrop").hidden ||
     drawerOpen;
@@ -847,6 +909,19 @@ function connectControl() {
       toast(detail, "error", 9000);
     } else if (msg.type === "log") {
       if (msg.line && !(state?.rtmpErrors?.length)) $("encoderLog").textContent = msg.line;
+    } else if (msg.type === "stream-reconnecting") {
+      if (msg.state) state = msg.state;
+      renderState();
+      const note = `Connection dropped — reconnecting (${msg.attempt}/${msg.maxAttempts}) in ${msg.retryInSec}s…`;
+      $("encoderLog").textContent = `⚠ ${note}`;
+      toast(note, "warn", 5000);
+    } else if (msg.type === "stream-reconnected") {
+      if (msg.state) state = msg.state;
+      // Restart MediaRecorder fresh so FFmpeg receives a clean container header on reconnect
+      stopMediaRecorder();
+      startMediaRecorder();
+      renderState();
+      toast(`Broadcast reconnected (attempt ${msg.attempt})`, "success", 3500);
     } else if (msg.type === "stream-stopped") {
       state = msg.state;
       maybeStopMediaRecorder();
@@ -913,6 +988,39 @@ function updateDspBadges() {
   });
 }
 
+let lastLufsText = "";
+let lastLufsZone = "";
+function updateLufsMeterUi() {
+  const el = $("lufsBadge");
+  if (!el) return;
+  const { shortTermLufs, integratedLufs, zone } = mixer.getLoudness();
+  const display = shortTermLufs !== null ? `${shortTermLufs.toFixed(1)} LUFS` : "-- LUFS";
+  if (display !== lastLufsText) {
+    lastLufsText = display;
+    el.textContent = display;
+  }
+  if (zone !== lastLufsZone) {
+    lastLufsZone = zone;
+    el.dataset.zone = zone;
+  }
+  const intStr = integratedLufs !== null ? `${integratedLufs.toFixed(1)} LUFS` : "--";
+  const stStr = shortTermLufs !== null ? `${shortTermLufs.toFixed(1)} LUFS` : "--";
+  const advice = zone === "optimal" ? "On target (-14 LUFS)"
+    : zone === "hot" ? "Too loud — lower gain to avoid platform turn-down"
+    : zone === "quiet" ? "Too quiet — boost gain or try Pastor / Sermon preset"
+    : "Target: -14 LUFS (YouTube / Facebook / Twitch)";
+  el.title = `Short-Term: ${stStr} · Integrated: ${intStr} · ${advice} (Click to reset)`;
+}
+
+const lufsBtn = $("lufsBadge");
+if (lufsBtn) {
+  lufsBtn.onclick = () => {
+    mixer.resetLoudness();
+    updateLufsMeterUi();
+    toast("Integrated LUFS loudness reset", "info", 1400);
+  };
+}
+
 function initLedMeters() {
   MIXER_CHANNELS.forEach((id) => {
     const container = $(`${id}Meter`);
@@ -964,6 +1072,7 @@ function initLedMeters() {
       }
     });
     if (meterTick % 3 === 0) updateDspBadges();
+    if (meterTick % 4 === 0) updateLufsMeterUi();
     dspInspector.refreshTelemetry();
     if (meterTick % 6 === 0) syncMonitorEmptyStates();
     if (drawerOpen) {
@@ -2072,8 +2181,14 @@ function buildPreflight(mode) {
 }
 
 async function toggleLive(mode) {
-  const isBusy = state && (state.streaming || state.recording);
+  const isBusy = state && (state.streaming || state.recording || state.reconnecting);
   if (isBusy) {
+    if (state.reconnecting && !state.streaming && !state.recording) {
+      if (!replayStatus?.armed) stopMediaRecorder();
+      await api("/api/stream/stop", { method: "POST" });
+      toast("Auto-reconnect cancelled", "info");
+      return;
+    }
     const isStream = Boolean(state.streaming);
     const ok = config?.confirmLive === false
       ? true
@@ -2282,11 +2397,16 @@ function renderState() {
   if (!state || !config) return;
   const isLive = Boolean(state.streaming);
   const isRec = Boolean(state.recording);
+  const isReconnecting = Boolean(state.reconnecting);
   const isFtb = Boolean(state.ftb);
 
   const rtmpErrs = state.rtmpErrors || [];
   const liveBadge = $("liveBadge");
-  if (!isLive && isRec && rtmpErrs.length) {
+  if (isReconnecting) {
+    liveBadge.className = "tally-pill warn";
+    liveBadge.innerHTML = `<span class="tally-dot"></span>Reconnecting ${state.reconnectAttempt || 1}/${state.reconnectMax || 5}`;
+    liveBadge.title = "Network dropped — attempting automatic RTMP reconnect";
+  } else if (!isLive && isRec && rtmpErrs.length) {
     liveBadge.className = "tally-pill warn";
     liveBadge.innerHTML = `<span class="tally-dot"></span>RTMP Failed`;
     liveBadge.title = rtmpErrs.map((e) => `${e.destinationName}: ${e.reason}`).join(" | ");
@@ -2301,7 +2421,7 @@ function renderState() {
   }
   $("recBadge").hidden = !isRec;
 
-  if (!isLive && !isRec) {
+  if (!isLive && !isRec && !isReconnecting) {
     const spec = `${config.resolution || "720p"} · ${config.fps || 30}fps`;
     $("pgmSpecTag").textContent = spec;
     $("encoderLog").textContent = (config.encoder === "libx264" || platform !== "darwin") ? "x264 H.264" : "VideoToolbox H.264";
@@ -2333,14 +2453,14 @@ function renderState() {
   if (state.transitionMs) $("transMsSelect").value = String(state.transitionMs);
 
   const liveBtn = $("goLiveBtn");
-  liveBtn.classList.toggle("is-live", isLive);
-  $("goLiveLabel").textContent = isLive ? "End Stream" : "Go Live";
-  liveBtn.disabled = !isLive && isRec;
+  liveBtn.classList.toggle("is-live", isLive || isReconnecting);
+  $("goLiveLabel").textContent = isReconnecting ? "Cancel Reconnect" : isLive ? "End Stream" : "Go Live";
+  liveBtn.disabled = !isLive && !isReconnecting && isRec;
 
   const recBtn = $("recordBtn");
   recBtn.classList.toggle("is-rec", isRec);
   $("recordLabel").textContent = isRec ? "Stop Rec" : "Record";
-  recBtn.disabled = isLive;
+  recBtn.disabled = isLive || isReconnecting;
 
   $("ftbBtn").classList.toggle("is-active", isFtb);
   renderSceneListState();
@@ -3182,6 +3302,7 @@ function syncSettingsDrawerFromConfig() {
   // General
   $("studioNameInput").value = config.churchName || "B5 Stream";
   $("confirmLiveCheck").checked = config.confirmLive !== false;
+  if ($("autoReconnectCheck")) $("autoReconnectCheck").checked = config.autoReconnect !== false;
   $("keepAwakeCheck").checked = config.keepAwakeEnabled !== false;
   if ($("studioModeDefaultCheck")) $("studioModeDefaultCheck").checked = Boolean(config.studioModeDefault);
   $("settingsGuidesCheck").checked = showGuides;
@@ -3328,6 +3449,7 @@ async function saveSettingsDrawer() {
     body: {
       churchName: ($("studioNameInput").value || "B5 Stream").trim(),
       confirmLive: $("confirmLiveCheck").checked,
+      autoReconnect: $("autoReconnectCheck") ? $("autoReconnectCheck").checked : true,
       keepAwakeEnabled: $("keepAwakeCheck").checked,
       studioModeDefault: $("studioModeDefaultCheck") ? $("studioModeDefaultCheck").checked : Boolean(config.studioModeDefault),
       destinations: cleaned,
@@ -3571,9 +3693,12 @@ document.querySelectorAll("[data-menu]").forEach((item) => {
     else if (act === "dsp") dspInspector.open("mic");
     else if (act === "channels") openSettingsDrawer("channels");
     else if (act === "recordings") openSettingsDrawer("recordings");
+    else if (act === "help") helpGuide.open("quickstart");
     else if (act === "shortcuts") $("shortcutsBackdrop").hidden = false;
   };
 });
+
+if ($("helpBtn")) $("helpBtn").onclick = () => { closeMenus(); helpGuide.open("quickstart"); };
 
 // Sources footer bar (automatically acts on selected source, or first source if none explicitly selected)
 const resolveFooterSrc = () => {
@@ -3718,7 +3843,7 @@ document.querySelectorAll(".d-tab[data-dtab]").forEach((b) => { b.onclick = () =
 document.querySelectorAll("[data-add-preset]").forEach((b) => { b.onclick = () => addDestinationPreset(b.dataset.addPreset); });
 
 [
-  "studioNameInput", "confirmLiveCheck", "keepAwakeCheck", "studioModeDefaultCheck", "settingsGuidesCheck",
+  "studioNameInput", "confirmLiveCheck", "autoReconnectCheck", "keepAwakeCheck", "studioModeDefaultCheck", "settingsGuidesCheck",
   "encoderSelect", "keyframeSelect", "audioBitrateSelect", "recordLocalCheck",
   "recFormatSelect", "replayDurationSelect", "recPrefixInput", "recDirInput",
   "orientationSelect", "resSelect", "fpsSelect", "qualitySelect",
@@ -3767,6 +3892,73 @@ if ($("settingsRescanAllBtn")) $("settingsRescanAllBtn").onclick = () => refresh
 if ($("settingsRescanVideoBtn")) $("settingsRescanVideoBtn").onclick = () => refreshDevices({ kind: "camera" });
 if ($("settingsRescanAudioBtn")) $("settingsRescanAudioBtn").onclick = () => refreshDevices({ kind: "audio" });
 if ($("settingsOpenMicPrefsBtn")) $("settingsOpenMicPrefsBtn").onclick = () => nativeBridge.openMicPrefs();
+
+const STREAM_QUALITY_PROFILES = {
+  lownet:   { label: "Low Net 480p30", res: "480p",  fps: 30, bitrate: 1500, audio: 96,  keyframe: 2 },
+  church720:{ label: "Church 720p30",  res: "720p",  fps: 30, bitrate: 3000, audio: 160, keyframe: 2 },
+  yt1080:   { label: "YouTube / FB 1080p30", res: "1080p", fps: 30, bitrate: 4500, audio: 192, keyframe: 2 },
+  twitch60: { label: "Twitch 1080p60", res: "1080p", fps: 60, bitrate: 6000, audio: 192, keyframe: 2 }
+};
+
+document.querySelectorAll("[data-stream-profile]").forEach((btn) => {
+  btn.onclick = () => {
+    const prof = STREAM_QUALITY_PROFILES[btn.dataset.streamProfile];
+    if (!prof) return;
+    $("resSelect").value = prof.res;
+    $("fpsSelect").value = String(prof.fps);
+    $("bitrateRange").value = String(prof.bitrate);
+    $("bitrateVal").textContent = `${prof.bitrate} kbps`;
+    const audioSel = $("audioBitrateSelect");
+    if (audioSel) {
+      if (![...audioSel.options].some((o) => o.value === String(prof.audio))) {
+        const opt = document.createElement("option");
+        opt.value = String(prof.audio);
+        opt.textContent = `${prof.audio} kbps (Broadcast Stereo)`;
+        audioSel.appendChild(opt);
+      }
+      audioSel.value = String(prof.audio);
+    }
+    $("keyframeSelect").value = String(prof.keyframe);
+    setDrawerDirty(true);
+    toast(`Applied ${prof.label} (${prof.bitrate}k video · ${prof.audio}k AAC · 2s GOP) — Save Changes to apply`, "info", 3200);
+  };
+});
+
+const testRtmpBtn = $("testRtmpConnBtn");
+if (testRtmpBtn) {
+  testRtmpBtn.onclick = async () => {
+    const outEl = $("destTestResults");
+    const enabled = draftDestinations.filter((d) => d.enabled);
+    if (!enabled.length) {
+      toast("Enable at least one RTMP channel above first.", "warn");
+      return;
+    }
+    testRtmpBtn.disabled = true;
+    testRtmpBtn.textContent = "Testing…";
+    if (outEl) outEl.innerHTML = `<div class="field-hint">Testing DNS, TCP &amp; TLS handshake to ${enabled.length} destination(s)…</div>`;
+    try {
+      const res = await api("/api/stream/test-connection", {
+        method: "POST",
+        body: { destinations: draftDestinations }
+      });
+      if (outEl) {
+        outEl.innerHTML = (res.results || []).map((r) => `
+          <div class="hp-dest-row">
+            <span class="hp-dest-name"><span class="hp-dest-dot ${r.ok ? "live" : "failed"}"></span>${esc(r.name)}</span>
+            <span class="hp-dest-status ${r.ok ? "live" : "failed"}" title="${esc(r.detail)}">${esc(r.detail)}</span>
+          </div>
+        `).join("");
+      }
+      toast(res.ok ? "All enabled RTMP servers are reachable!" : "One or more RTMP servers failed connection test", res.ok ? "success" : "error", 3200);
+    } catch (err) {
+      if (outEl) outEl.innerHTML = `<div class="field-hint" style="color:#f87171">${esc(err.message)}</div>`;
+      toast(err.message, "error");
+    } finally {
+      testRtmpBtn.disabled = false;
+      testRtmpBtn.textContent = "Test Connections";
+    }
+  };
+}
 
 $("bitrateRange").oninput = (e) => { $("bitrateVal").textContent = `${e.target.value} kbps`; setDrawerDirty(true); };
 document.querySelectorAll("[data-br-preset]").forEach((btn) => {
@@ -3902,6 +4094,7 @@ window.addEventListener("keydown", (e) => {
     if (hardwarePicker.isOpen()) { hardwarePicker.close(); return; }
     if (sourceProps.isOpen()) { sourceProps.close(); return; }
     if (dspInspector.isOpen()) { dspInspector.close(); return; }
+    if (helpGuide.isOpen()) { helpGuide.close(); return; }
     if (!$("sceneModalBackdrop").hidden) { closeRenameModal(); return; }
     if (drawerOpen) { closeSettingsDrawer(); return; }
     if (selectedSourceId) { selectedSourceId = null; renderSourcesPanel(); stageEditor.syncOverlay(); return; }
@@ -3988,6 +4181,9 @@ window.addEventListener("keydown", (e) => {
   } else if (e.key === ",") {
     e.preventDefault();
     openSettingsDrawer("channels");
+  } else if (e.key === "F1") {
+    e.preventDefault();
+    helpGuide.open("quickstart");
   } else if (e.key === "?") {
     $("shortcutsBackdrop").hidden = false;
   }

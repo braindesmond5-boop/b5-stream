@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { Store, validateRecordingsDir } from "./store.js";
 import { BibleService } from "./bible.js";
-import { StreamRunner, computeStreamHealth } from "./ffmpeg.js";
+import { StreamRunner, computeStreamHealth, testRtmpDestination } from "./ffmpeg.js";
 import { NetcamManager } from "./netcam.js";
 import { ReplayBuffer } from "./replay.js";
 import { ensureLocalTlsCert } from "./https-helper.js";
@@ -51,12 +51,31 @@ const liveState = {
   showTicker: false,
   streaming: false,
   recording: false,
+  reconnecting: false,
+  reconnectAttempt: 0,
+  reconnectMax: 5,
+  reconnectNextAt: null,
   startedAt: null,
   stats: null,
   lastLog: "",
   rtmpErrors: [],
   health: null
 };
+
+const RECONNECT_BACKOFF_SEC = [3, 6, 10, 15, 20];
+let manualStopRequested = false;
+let lastStartContext = null;
+let reconnectTimer = null;
+
+function cancelPendingReconnect() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  liveState.reconnecting = false;
+  liveState.reconnectAttempt = 0;
+  liveState.reconnectNextAt = null;
+}
 
 const PATCHABLE_STATE_KEYS = new Set([
   "activeScene", "transition", "transitionMs", "ftb", "lowerThird",
@@ -120,10 +139,69 @@ const runner = new StreamRunner({
     broadcastControl({ type: "rtmp-error", error: err, state: liveState });
   },
   onExit({ code, recordFile }) {
+    const canReconnect =
+      !manualStopRequested &&
+      !shuttingDown &&
+      code !== 0 &&
+      lastStartContext?.hasRtmp &&
+      store.config.autoReconnect !== false &&
+      liveState.reconnectAttempt < RECONNECT_BACKOFF_SEC.length;
+
     liveState.streaming = false;
     liveState.recording = false;
-    liveState.startedAt = null;
     liveState.stats = null;
+
+    if (canReconnect) {
+      const attempt = liveState.reconnectAttempt + 1;
+      const delaySec = RECONNECT_BACKOFF_SEC[attempt - 1] || 15;
+      liveState.reconnecting = true;
+      liveState.reconnectAttempt = attempt;
+      liveState.reconnectNextAt = Date.now() + delaySec * 1000;
+      liveState.health = null;
+      broadcastControl({
+        type: "stream-reconnecting",
+        attempt,
+        maxAttempts: RECONNECT_BACKOFF_SEC.length,
+        retryInSec: delaySec,
+        code,
+        recordFile,
+        state: liveState
+      });
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        if (manualStopRequested || shuttingDown || !lastStartContext) return;
+        try {
+          const ctx = lastStartContext;
+          const started = runner.start(ctx.runnerOpts);
+          liveState.streaming = ctx.hasRtmp;
+          liveState.recording = ctx.recordLocal;
+          liveState.reconnecting = false;
+          liveState.reconnectNextAt = null;
+          liveState.startedAt = liveState.startedAt || Date.now();
+          liveState.rtmpErrors = [];
+          liveState.lastLog = `Reconnected (attempt ${attempt})`;
+          refreshLiveHealth(null);
+          broadcastControl({
+            type: "stream-reconnected",
+            attempt,
+            recordFile: started.recordFile,
+            state: liveState
+          });
+        } catch (err) {
+          liveState.reconnecting = false;
+          liveState.reconnectNextAt = null;
+          liveState.startedAt = null;
+          liveState.lastLog = err?.message || "Reconnect failed";
+          keepAwake(false);
+          broadcastControl({ type: "stream-stopped", code: -1, recordFile: "", state: liveState });
+        }
+      }, delaySec * 1000);
+      reconnectTimer.unref();
+      return;
+    }
+
+    cancelPendingReconnect();
+    liveState.startedAt = null;
     liveState.rtmpErrors = [];
     liveState.health = null;
     keepAwake(false);
@@ -376,6 +454,18 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { verse });
     }
 
+    if (pathname === "/api/stream/test-connection" && req.method === "POST") {
+      if (!requireLocalAdmin()) return;
+      const body = await readJson(req);
+      const list = Array.isArray(body.destinations) ? body.destinations : (store.config.destinations || []);
+      const enabled = list.filter((d) => d && d.enabled);
+      if (!enabled.length) {
+        return sendJson(res, 400, { error: "Enable at least one RTMP destination first." });
+      }
+      const results = await Promise.all(enabled.map((d) => testRtmpDestination(d, 6500)));
+      return sendJson(res, 200, { ok: results.every((r) => r.ok), results });
+    }
+
     if (pathname === "/api/stream/start" && req.method === "POST") {
       if (!requireLocalAdmin()) return;
       const body = await readJson(req);
@@ -389,7 +479,10 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: "Add a Stream Key in Settings or enable Local Recording first." });
       }
 
-      const { recordFile } = runner.start({
+      cancelPendingReconnect();
+      manualStopRequested = false;
+
+      const runnerOpts = {
         destinations: hasRtmp ? destinations : [],
         recordLocal,
         recordFormat: cfg.recordFormat || "mp4",
@@ -402,7 +495,10 @@ const server = http.createServer(async (req, res) => {
         keyframeSec: cfg.keyframeSec || 2,
         fps: cfg.fps || 30,
         encoder: cfg.encoder || "auto"
-      });
+      };
+      lastStartContext = { hasRtmp, recordLocal, runnerOpts };
+
+      const { recordFile } = runner.start(runnerOpts);
 
       liveState.streaming = hasRtmp;
       liveState.recording = recordLocal;
@@ -418,7 +514,21 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === "/api/stream/stop" && req.method === "POST") {
       if (!requireLocalAdmin()) return;
-      runner.stop();
+      manualStopRequested = true;
+      const wasReconnecting = liveState.reconnecting;
+      cancelPendingReconnect();
+      if (runner.running) {
+        runner.stop();
+      } else if (wasReconnecting) {
+        liveState.streaming = false;
+        liveState.recording = false;
+        liveState.startedAt = null;
+        liveState.stats = null;
+        liveState.rtmpErrors = [];
+        liveState.health = null;
+        keepAwake(false);
+        broadcastControl({ type: "stream-stopped", code: 0, recordFile: "", state: liveState });
+      }
       return sendJson(res, 200, { ok: true });
     }
 
@@ -721,6 +831,8 @@ let shuttingDown = false;
 function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  manualStopRequested = true;
+  cancelPendingReconnect();
   clearInterval(countdownTimer);
   runner.stop();
   netcams.stopAll();

@@ -1,10 +1,12 @@
 // Pro Web Audio API Broadcast Mixer & DSP Engine for B5 Stream.
-// Per-channel DSP chain:
-//   Source -> PreGain (with optional Mono sum) -> SyncDelay (0..500ms) -> 3-Band EQ (Low/Mid/High)
-//          -> NoiseGate (Float32 RMS) -> Compressor -> StereoPanner -> ChannelFader -> DuckGain -> Analyser -> MasterBus
-//                                                                                                         -> Optional MonitorGain -> Speakers
-// Master Bus:
-//   MasterInput -> MasterLimiter (-1.5 dBFS brickwall) -> MasterGain -> MasterAnalyser -> MediaStreamDestination
+// Studio Broadcast Per-Channel Signal Chain:
+//   Source -> PreGain (Mono/Trim) -> SyncDelay (0..500ms) -> HighPassFilter (40..200Hz Rumble Cut)
+//          -> 3-Band EQ -> Dynamic De-Esser (5-9kHz Sibilance Control) -> NoiseGate (260ms Hold)
+//          -> Compressor + MakeupGain -> StereoPanner -> ChannelFader -> DuckGain -> Analyser -> MasterBus
+//                                                                                              -> MonitorGain -> Speakers
+// Master Broadcast Bus:
+//   MasterInput -> MasterBusGlue -> MasterLimiter (-1.0 dBTP Brickwall) -> MasterGain -> MasterAnalyser -> MediaStreamDestination
+//                                                                                     -> ITU-R BS.1770-4 K-Weighted LUFS Meter
 
 export const DEFAULT_DSP = Object.freeze({
   gainDb: 0,           // -12 .. +18 dB preamp trim
@@ -13,15 +15,22 @@ export const DEFAULT_DSP = Object.freeze({
   mono: false,
   monitor: false,      // Legacy boolean mirror of monitorMode !== "off"
   monitorMode: "off",  // OBS-style: "off" | "monitor-only" | "monitor-and-output"
+  hpfEnabled: false,   // High-Pass / Rumble Filter (strips HVAC, pulpit thumps, proximity mud)
+  hpfFreq: 85,         // 40 .. 200 Hz
   eqEnabled: false,
   eqLow: 0,            // -12 .. +12 dB @ 120 Hz
   eqMid: 0,            // -12 .. +12 dB @ 1.2 kHz
   eqHigh: 0,           // -12 .. +12 dB @ 8 kHz
+  deEsserEnabled: false,
+  deEsserAmount: 5,    // 1 .. 10 dB max dynamic sibilance cut
+  deEsserFreq: 6500,   // 4500 .. 9000 Hz
   gateEnabled: false,
   gateThresholdDb: -42, // -60 .. -10 dBFS
+  gateHoldMs: 260,     // 80 .. 600 ms hold time so syllables never chop
   compEnabled: false,
   compThresholdDb: -18, // -40 .. 0 dB
   compRatio: 4,         // 1 .. 16
+  compMakeupDb: 0,      // 0 .. +12 dB automatic loudness recovery
   duckEnabled: false,   // Auto-duck when Mic is speaking (for Screen / Media channels)
   duckAmountDb: -12     // -24 .. -3 dB
 });
@@ -29,28 +38,55 @@ export const DEFAULT_DSP = Object.freeze({
 export const DSP_PRESETS = {
   flat: {
     label: "Flat (Bypass)",
+    hpfEnabled: false, hpfFreq: 85,
     eqEnabled: false, eqLow: 0, eqMid: 0, eqHigh: 0,
-    gateEnabled: false, compEnabled: false, gainDb: 0
+    deEsserEnabled: false, deEsserAmount: 5, deEsserFreq: 6500,
+    gateEnabled: false, gateHoldMs: 260,
+    compEnabled: false, compMakeupDb: 0, gainDb: 0
   },
-  voice: {
-    label: "Broadcast Voice",
-    eqEnabled: true, eqLow: -2, eqMid: 2.5, eqHigh: 3,
-    gateEnabled: true, gateThresholdDb: -42,
-    compEnabled: true, compThresholdDb: -18, compRatio: 4,
-    gainDb: 2
+  sermon: {
+    label: "Pastor / Sermon",
+    hpfEnabled: true, hpfFreq: 95,
+    eqEnabled: true, eqLow: -1.5, eqMid: 2.5, eqHigh: 2.0,
+    deEsserEnabled: true, deEsserAmount: 5, deEsserFreq: 6500,
+    gateEnabled: true, gateThresholdDb: -44, gateHoldMs: 280,
+    compEnabled: true, compThresholdDb: -18, compRatio: 3.5, compMakeupDb: 3.5,
+    gainDb: 1.5
+  },
+  worship: {
+    label: "Live Worship Band",
+    hpfEnabled: true, hpfFreq: 45,
+    eqEnabled: true, eqLow: 1.0, eqMid: 0.5, eqHigh: 1.5,
+    deEsserEnabled: false, deEsserAmount: 3, deEsserFreq: 7000,
+    gateEnabled: false, gateHoldMs: 300,
+    compEnabled: true, compThresholdDb: -16, compRatio: 2.5, compMakeupDb: 2.0,
+    gainDb: 0
+  },
+  soundboard: {
+    label: "Sanctuary Soundboard",
+    hpfEnabled: true, hpfFreq: 60,
+    eqEnabled: false, eqLow: 0, eqMid: 0, eqHigh: 0,
+    deEsserEnabled: true, deEsserAmount: 3, deEsserFreq: 6800,
+    gateEnabled: false, gateHoldMs: 260,
+    compEnabled: true, compThresholdDb: -18, compRatio: 2.5, compMakeupDb: 3.0,
+    gainDb: 0
   },
   podcast: {
-    label: "Warm Podcast",
-    eqEnabled: true, eqLow: 3.5, eqMid: -1, eqHigh: 2.5,
-    gateEnabled: true, gateThresholdDb: -45,
-    compEnabled: true, compThresholdDb: -20, compRatio: 5,
-    gainDb: 3
+    label: "Warm Broadcast",
+    hpfEnabled: true, hpfFreq: 80,
+    eqEnabled: true, eqLow: 2.5, eqMid: -0.5, eqHigh: 2.5,
+    deEsserEnabled: true, deEsserAmount: 4.5, deEsserFreq: 6500,
+    gateEnabled: true, gateThresholdDb: -45, gateHoldMs: 260,
+    compEnabled: true, compThresholdDb: -20, compRatio: 4, compMakeupDb: 4.0,
+    gainDb: 2
   },
   noisyRoom: {
-    label: "Noisy Room Cut",
-    eqEnabled: true, eqLow: -5, eqMid: 1.5, eqHigh: -1,
-    gateEnabled: true, gateThresholdDb: -34,
-    compEnabled: true, compThresholdDb: -16, compRatio: 3.5,
+    label: "Noisy Room / Laptop",
+    hpfEnabled: true, hpfFreq: 115,
+    eqEnabled: true, eqLow: -4.0, eqMid: 2.0, eqHigh: 0.5,
+    deEsserEnabled: true, deEsserAmount: 5, deEsserFreq: 6200,
+    gateEnabled: true, gateThresholdDb: -36, gateHoldMs: 280,
+    compEnabled: true, compThresholdDb: -16, compRatio: 4, compMakeupDb: 3.5,
     gainDb: 1
   }
 };
@@ -78,11 +114,22 @@ export class AudioMixer {
     this.ctx = null;
     this.dest = null;
     this.masterInput = null;
+    this.masterGlue = null;
     this.masterLimiter = null;
     this.masterGain = null;
     this.masterMonitorGain = null;
     this.masterAnalyser = null;
     this.masterData = null;
+    this.kShelf = null;
+    this.kHighpass = null;
+    this.kAnalyser = null;
+    this.kData = null;
+    this._lufsWindow = [];     // Rolling ~3s K-weighted mean-square power samples (Short-Term LUFS)
+    this._lufsIntSum = 0;      // Gated integrated loudness sum
+    this._lufsIntCount = 0;
+    this._shortTermLufs = -Infinity;
+    this._integratedLufs = -Infinity;
+    this._truePeakDb = -Infinity;
     this._silentOsc = null;
     this.masterVolume = 1;
     this.masterMuted = false;
@@ -107,12 +154,21 @@ export class AudioMixer {
       this.dest = this.ctx.createMediaStreamDestination();
 
       this.masterInput = this.ctx.createGain();
+      // Gentle broadcast bus glue compressor (bridges soft prayer & loud worship seamlessly)
+      this.masterGlue = this.ctx.createDynamicsCompressor();
+      this.masterGlue.threshold.value = this.masterLimiterEnabled ? -16 : 0;
+      this.masterGlue.knee.value = 10;
+      this.masterGlue.ratio.value = this.masterLimiterEnabled ? 2 : 1;
+      this.masterGlue.attack.value = 0.015;
+      this.masterGlue.release.value = 0.18;
+
+      // Final -1.0 dBTP True-Peak Brickwall Limiter (prevents AAC inter-sample clipping on YouTube/Facebook)
       this.masterLimiter = this.ctx.createDynamicsCompressor();
-      this.masterLimiter.threshold.value = this.masterLimiterEnabled ? -1.5 : 0;
-      this.masterLimiter.knee.value = 3;
+      this.masterLimiter.threshold.value = this.masterLimiterEnabled ? -1.0 : 0;
+      this.masterLimiter.knee.value = 1.5;
       this.masterLimiter.ratio.value = this.masterLimiterEnabled ? 20 : 1;
-      this.masterLimiter.attack.value = 0.002;
-      this.masterLimiter.release.value = 0.08;
+      this.masterLimiter.attack.value = 0.001;
+      this.masterLimiter.release.value = 0.06;
 
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.masterMuted ? 0 : this.masterVolume;
@@ -121,9 +177,28 @@ export class AudioMixer {
       this.masterAnalyser.fftSize = 256;
       this.masterData = createMeterBuffer(this.masterAnalyser);
 
-      this.masterInput.connect(this.masterLimiter);
+      // ITU-R BS.1770-4 K-Weighting filter tap for real-time broadcast LUFS metering (Target: -14 LUFS)
+      this.kShelf = this.ctx.createBiquadFilter();
+      this.kShelf.type = "highshelf";
+      this.kShelf.frequency.value = 1681;
+      this.kShelf.gain.value = 4.0;
+
+      this.kHighpass = this.ctx.createBiquadFilter();
+      this.kHighpass.type = "highpass";
+      this.kHighpass.frequency.value = 38;
+      this.kHighpass.Q.value = 0.5;
+
+      this.kAnalyser = this.ctx.createAnalyser();
+      this.kAnalyser.fftSize = 256;
+      this.kData = createMeterBuffer(this.kAnalyser);
+
+      this.masterInput.connect(this.masterGlue);
+      this.masterGlue.connect(this.masterLimiter);
       this.masterLimiter.connect(this.masterGain);
       this.masterGain.connect(this.masterAnalyser);
+      this.masterGain.connect(this.kShelf);
+      this.kShelf.connect(this.kHighpass);
+      this.kHighpass.connect(this.kAnalyser);
       this.masterGain.connect(this.dest);
 
       // Master Broadcast Mix Monitor (hear the exact post-DSP, post-limiter stream mix in headphones!)
@@ -181,7 +256,7 @@ export class AudioMixer {
     const d = this.channelDsp.get(id) || DEFAULT_DSP;
     const mMode = this._resolveMonitorMode(d);
     return Boolean(
-      d.eqEnabled || d.gateEnabled || d.compEnabled || d.duckEnabled ||
+      d.hpfEnabled || d.eqEnabled || d.deEsserEnabled || d.gateEnabled || d.compEnabled || d.duckEnabled ||
       mMode !== "off" || d.mono || Math.abs(d.gainDb) > 0.1 || d.syncOffsetMs > 0 || Math.abs(d.pan) > 0.02
     );
   }
@@ -226,6 +301,13 @@ export class AudioMixer {
     const preGain = ctx.createGain();
     const delay = ctx.createDelay(0.6);
 
+    // 1. High-Pass / Rumble Filter (2nd-order Butterworth; bypassed at 10 Hz when off)
+    const hpf = ctx.createBiquadFilter();
+    hpf.type = "highpass";
+    hpf.frequency.value = 10;
+    hpf.Q.value = 0.707;
+
+    // 2. 3-Band Broadcast EQ
     const eqLow = ctx.createBiquadFilter();
     eqLow.type = "lowshelf";
     eqLow.frequency.value = 120;
@@ -239,6 +321,22 @@ export class AudioMixer {
     eqHigh.type = "highshelf";
     eqHigh.frequency.value = 8000;
 
+    // 3. Dynamic Split-Band De-Esser (bandpass detector drives peaking sibilance cut)
+    const deEsserDetect = ctx.createBiquadFilter();
+    deEsserDetect.type = "bandpass";
+    deEsserDetect.frequency.value = 6500;
+    deEsserDetect.Q.value = 2.4;
+
+    const deEsserAnalyser = ctx.createAnalyser();
+    deEsserAnalyser.fftSize = 256;
+    const deEsserData = createMeterBuffer(deEsserAnalyser);
+
+    const deEsserFilter = ctx.createBiquadFilter();
+    deEsserFilter.type = "peaking";
+    deEsserFilter.frequency.value = 6500;
+    deEsserFilter.Q.value = 2.2;
+    deEsserFilter.gain.value = 0;
+
     const preAnalyser = ctx.createAnalyser();
     preAnalyser.fftSize = 256;
     const preData = createMeterBuffer(preAnalyser);
@@ -247,6 +345,9 @@ export class AudioMixer {
     gateGain.gain.value = 1;
 
     const comp = ctx.createDynamicsCompressor();
+    const compMakeup = ctx.createGain();
+    compMakeup.gain.value = 1;
+
     const panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
 
     const gain = ctx.createGain();
@@ -267,17 +368,22 @@ export class AudioMixer {
 
     sourceNode.connect(preGain);
     preGain.connect(delay);
-    delay.connect(eqLow);
+    delay.connect(hpf);
+    hpf.connect(eqLow);
     eqLow.connect(eqMid);
     eqMid.connect(eqHigh);
-    eqHigh.connect(preAnalyser);
-    eqHigh.connect(gateGain);
+    eqHigh.connect(deEsserDetect);
+    deEsserDetect.connect(deEsserAnalyser);
+    eqHigh.connect(deEsserFilter);
+    deEsserFilter.connect(preAnalyser);
+    deEsserFilter.connect(gateGain);
     gateGain.connect(comp);
+    comp.connect(compMakeup);
     if (panner) {
-      comp.connect(panner);
+      compMakeup.connect(panner);
       panner.connect(gain);
     } else {
-      comp.connect(gain);
+      compMakeup.connect(gain);
     }
     gain.connect(duckGain);
     duckGain.connect(analyser);
@@ -291,15 +397,24 @@ export class AudioMixer {
       source: sourceNode,
       preGain,
       delay,
+      hpf,
       eqLow,
       eqMid,
       eqHigh,
+      deEsserDetect,
+      deEsserAnalyser,
+      deEsserData,
+      deEsserFilter,
+      deEsserReductionDb: 0,
+      _lastDeEssGain: 0,
       preAnalyser,
       preData,
       gateGain,
       gateOpen: true,
+      gateHoldUntil: 0,
       _lastGateTarget: 1,
       comp,
+      compMakeup,
       panner,
       gain,
       duckGain,
@@ -329,9 +444,25 @@ export class AudioMixer {
 
     ch.delay.delayTime.setTargetAtTime(finiteClamp((Number(dsp.syncOffsetMs) || 0) / 1000, 0, 0.5, 0), t, 0.02);
 
+    if (ch.hpf) {
+      const hpfHz = dsp.hpfEnabled ? finiteClamp(dsp.hpfFreq, 40, 200, 85) : 10;
+      ch.hpf.frequency.setTargetAtTime(hpfHz, t, 0.02);
+    }
+
     ch.eqLow.gain.setTargetAtTime(dsp.eqEnabled ? finiteClamp(dsp.eqLow, -24, 24, 0) : 0, t, 0.02);
     ch.eqMid.gain.setTargetAtTime(dsp.eqEnabled ? finiteClamp(dsp.eqMid, -24, 24, 0) : 0, t, 0.02);
     ch.eqHigh.gain.setTargetAtTime(dsp.eqEnabled ? finiteClamp(dsp.eqHigh, -24, 24, 0) : 0, t, 0.02);
+
+    if (ch.deEsserDetect && ch.deEsserFilter) {
+      const deFreq = finiteClamp(dsp.deEsserFreq, 4500, 9000, 6500);
+      ch.deEsserDetect.frequency.setTargetAtTime(deFreq, t, 0.02);
+      ch.deEsserFilter.frequency.setTargetAtTime(deFreq, t, 0.02);
+      if (!dsp.deEsserEnabled) {
+        ch.deEsserReductionDb = 0;
+        ch._lastDeEssGain = 0;
+        ch.deEsserFilter.gain.setTargetAtTime(0, t, 0.02);
+      }
+    }
 
     if (dsp.compEnabled) {
       ch.comp.threshold.setTargetAtTime(finiteClamp(dsp.compThresholdDb, -100, 0, -18), t, 0.02);
@@ -339,9 +470,15 @@ export class AudioMixer {
       ch.comp.knee.setTargetAtTime(6, t, 0.02);
       ch.comp.attack.setTargetAtTime(0.005, t, 0.02);
       ch.comp.release.setTargetAtTime(0.18, t, 0.02);
+      if (ch.compMakeup) {
+        ch.compMakeup.gain.setTargetAtTime(dbToLinear(finiteClamp(dsp.compMakeupDb, 0, 12, 0)), t, 0.02);
+      }
     } else {
       ch.comp.threshold.setTargetAtTime(0, t, 0.02);
       ch.comp.ratio.setTargetAtTime(1, t, 0.02);
+      if (ch.compMakeup) {
+        ch.compMakeup.gain.setTargetAtTime(1, t, 0.02);
+      }
     }
 
     if (ch.panner) {
@@ -391,18 +528,43 @@ export class AudioMixer {
       for (const [id, ch] of this.channels.entries()) {
         const dsp = this.channelDsp.get(id) || DEFAULT_DSP;
 
-        // Real-time Noise Gate envelope — only schedule AudioParam changes on state transitions
+        // Dynamic Split-Band De-Esser (tames harsh 5-9 kHz sibilance when it spikes above overall vocal body)
+        if (dsp.deEsserEnabled && ch.deEsserAnalyser && ch.deEsserFilter) {
+          const sibDb = this._sampleRmsDb(ch.deEsserAnalyser, ch.deEsserData);
+          const maxCut = finiteClamp(dsp.deEsserAmount, 1, 10, 5);
+          const triggerDb = -34;
+          let targetCut = 0;
+          if (sibDb > triggerDb) {
+            const excess = Math.min(18, sibDb - triggerDb);
+            targetCut = -Math.min(maxCut, (excess / 12) * maxCut);
+          }
+          ch.deEsserReductionDb = targetCut;
+          if (Math.abs((ch._lastDeEssGain || 0) - targetCut) > 0.15) {
+            ch._lastDeEssGain = targetCut;
+            ch.deEsserFilter.gain.setTargetAtTime(targetCut, t, targetCut < (ch._lastDeEssGain || 0) ? 0.008 : 0.06);
+          }
+        }
+
+        // Real-time Noise Gate envelope with configurable hold time so pauses between syllables never chop off speech
         if (dsp.gateEnabled) {
           const rmsDb = this._sampleRmsDb(ch.preAnalyser, ch.preData);
           ch.lastRmsDb = rmsDb;
+          const nowMs = performance.now();
           const openThresh = finiteClamp(dsp.gateThresholdDb, -60, -10, -42);
-          const closeThresh = openThresh - 4;
-          if (rmsDb >= openThresh) ch.gateOpen = true;
-          else if (rmsDb < closeThresh) ch.gateOpen = false;
+          const holdMs = finiteClamp(dsp.gateHoldMs, 80, 600, 260);
+          const closeThresh = openThresh - 6;
+          if (rmsDb >= openThresh) {
+            ch.gateOpen = true;
+            ch.gateHoldUntil = nowMs + holdMs;
+          } else if (rmsDb >= closeThresh && ch.gateOpen) {
+            ch.gateHoldUntil = Math.max(ch.gateHoldUntil || 0, nowMs + Math.round(holdMs * 0.7));
+          } else if (nowMs >= (ch.gateHoldUntil || 0)) {
+            ch.gateOpen = false;
+          }
           const gateTarget = ch.gateOpen ? 1 : 0.0001;
           if (ch._lastGateTarget !== gateTarget) {
             ch._lastGateTarget = gateTarget;
-            ch.gateGain.gain.setTargetAtTime(gateTarget, t, ch.gateOpen ? 0.012 : 0.09);
+            ch.gateGain.gain.setTargetAtTime(gateTarget, t, ch.gateOpen ? 0.01 : 0.15);
           }
         }
 
@@ -416,7 +578,71 @@ export class AudioMixer {
           }
         }
       }
+
+      // Real-time ITU-R BS.1770-4 K-Weighted Loudness (LUFS) calculation on Master Bus
+      if (this.kAnalyser && this.kData) {
+        const ms = this._sampleMeanSquare(this.kAnalyser, this.kData);
+        this._lufsWindow.push(ms);
+        if (this._lufsWindow.length > 85) this._lufsWindow.shift(); // ~3.0 seconds @ 35 ms ticks
+        let sum = 0;
+        for (let i = 0; i < this._lufsWindow.length; i++) sum += this._lufsWindow[i];
+        const avgMs = this._lufsWindow.length ? sum / this._lufsWindow.length : 0;
+        // BS.1770-4 formula: LUFS = -0.691 + 10 * log10(meanSquare)
+        const stLufs = avgMs > 1e-8 ? (-0.691 + 10 * Math.log10(avgMs)) : -Infinity;
+        this._shortTermLufs = stLufs;
+        // Absolute gate at -65 LUFS so silence does not drag down Integrated Loudness
+        if (ms > 3.5e-7) {
+          this._lufsIntSum += ms;
+          this._lufsIntCount += 1;
+          this._integratedLufs = -0.691 + 10 * Math.log10(this._lufsIntSum / this._lufsIntCount);
+        }
+      }
     }, 35);
+  }
+
+  _sampleMeanSquare(analyser, dataObj) {
+    if (!analyser || !dataObj) return 0;
+    const buf = dataObj.buf;
+    let sum = 0;
+    if (dataObj.isFloat) {
+      analyser.getFloatTimeDomainData(buf);
+      for (let i = 0; i < buf.length; i++) {
+        const v = buf[i];
+        sum += v * v;
+      }
+    } else {
+      analyser.getByteTimeDomainData(buf);
+      for (let i = 0; i < buf.length; i++) {
+        const v = (buf[i] - 128) / 128;
+        sum += v * v;
+      }
+    }
+    return sum / buf.length;
+  }
+
+  getLoudness() {
+    const st = this._shortTermLufs;
+    const integ = this._integratedLufs;
+    const ref = Number.isFinite(st) && st > -60 ? st : integ;
+    let zone = "idle";
+    if (Number.isFinite(ref) && ref > -58) {
+      if (ref > -11.0) zone = "hot";
+      else if (ref >= -17.5) zone = "optimal";
+      else zone = "quiet";
+    }
+    return {
+      shortTermLufs: Number.isFinite(st) ? Math.round(st * 10) / 10 : null,
+      integratedLufs: Number.isFinite(integ) ? Math.round(integ * 10) / 10 : null,
+      zone
+    };
+  }
+
+  resetLoudness() {
+    this._lufsWindow = [];
+    this._lufsIntSum = 0;
+    this._lufsIntCount = 0;
+    this._shortTermLufs = -Infinity;
+    this._integratedLufs = -Infinity;
   }
 
   _sampleRmsDb(analyser, dataObj) {
@@ -520,20 +746,36 @@ export class AudioMixer {
     }
 
     if (typeof this.ctx.createScriptProcessor === "function") {
-      const cap = 24000;
+      const sr = this.ctx.sampleRate || 48000;
+      const cap = Math.max(48000, Math.round(sr));
       entry.fallbackRing = new Float32Array(cap);
+      entry.fallbackPrimed = false;
+      entry.fallbackPrebuf = Math.round(sr * 0.085);
+      entry.fallbackMax = Math.round(sr * 0.45);
+      entry.fallbackTrim = Math.round(sr * 0.11);
+      entry.fallbackLast = 0;
       const sp = this.ctx.createScriptProcessor(2048, 0, 1);
       sp.onaudioprocess = (ev) => {
         const out = ev.outputBuffer.getChannelData(0);
         const ring = entry.fallbackRing;
-        if (!ring) { out.fill(0); return; }
+        if (!ring || !entry.fallbackPrimed) {
+          for (let i = 0; i < out.length; i++) {
+            entry.fallbackLast *= 0.94;
+            out[i] = entry.fallbackLast;
+          }
+          return;
+        }
         for (let i = 0; i < out.length; i++) {
           if (entry.fallbackBuffered > 0) {
-            out[i] = ring[entry.fallbackRead];
+            const s = ring[entry.fallbackRead];
             entry.fallbackRead = (entry.fallbackRead + 1) % cap;
             entry.fallbackBuffered--;
+            entry.fallbackLast = s;
+            out[i] = s;
           } else {
-            out[i] = 0;
+            entry.fallbackPrimed = false;
+            entry.fallbackLast *= 0.94;
+            out[i] = entry.fallbackLast;
           }
         }
       };
@@ -574,16 +816,35 @@ export class AudioMixer {
     } else if (entry.fallbackRing) {
       const ring = entry.fallbackRing;
       const cap = ring.length;
-      for (let i = 0; i < pcm.length; i++) {
-        ring[entry.fallbackWrite] = pcm[i];
+      const inRate = Number(sampleRate) || 48000;
+      const outRate = this.ctx?.sampleRate || inRate;
+      let samples = pcm;
+      if (Math.abs(inRate - outRate) >= 10) {
+        const ratio = inRate / outRate;
+        const outLen = Math.max(1, Math.round(pcm.length / ratio));
+        samples = new Float32Array(outLen);
+        for (let i = 0; i < outLen; i++) {
+          const pos = i * ratio;
+          const idx = Math.floor(pos);
+          const frac = pos - idx;
+          const s0 = pcm[Math.min(idx, pcm.length - 1)] || 0;
+          const s1 = pcm[Math.min(idx + 1, pcm.length - 1)] || s0;
+          samples[i] = s0 + (s1 - s0) * frac;
+        }
+      }
+      for (let i = 0; i < samples.length; i++) {
+        ring[entry.fallbackWrite] = samples[i];
         entry.fallbackWrite = (entry.fallbackWrite + 1) % cap;
         if (entry.fallbackBuffered < cap) entry.fallbackBuffered++;
         else entry.fallbackRead = (entry.fallbackRead + 1) % cap;
       }
-      if (entry.fallbackBuffered > 9600) {
-        const skip = entry.fallbackBuffered - 2880;
+      if (entry.fallbackBuffered > (entry.fallbackMax || 21600)) {
+        const skip = entry.fallbackBuffered - (entry.fallbackTrim || 5280);
         entry.fallbackRead = (entry.fallbackRead + skip) % cap;
         entry.fallbackBuffered -= skip;
+      }
+      if (!entry.fallbackPrimed && entry.fallbackBuffered >= (entry.fallbackPrebuf || 4080)) {
+        entry.fallbackPrimed = true;
       }
     }
   }
@@ -670,8 +931,9 @@ export class AudioMixer {
     const ch = this.channels.get(id);
     if (!ch) return;
     const nodes = [
-      ch.source, ch.preGain, ch.delay, ch.eqLow, ch.eqMid, ch.eqHigh,
-      ch.preAnalyser, ch.gateGain, ch.comp, ch.panner, ch.gain, ch.duckGain,
+      ch.source, ch.preGain, ch.delay, ch.hpf, ch.eqLow, ch.eqMid, ch.eqHigh,
+      ch.deEsserDetect, ch.deEsserAnalyser, ch.deEsserFilter,
+      ch.preAnalyser, ch.gateGain, ch.comp, ch.compMakeup, ch.panner, ch.gain, ch.duckGain,
       ch.analyser, ch.outputGain, ch.monitorGain
     ];
     for (const n of nodes) {
@@ -718,21 +980,28 @@ export class AudioMixer {
 
   setMasterLimiter(enabled) {
     this.masterLimiterEnabled = Boolean(enabled);
-    if (this.masterLimiter && this.ctx) {
+    if (this.ctx) {
       const t = this.ctx.currentTime;
-      this.masterLimiter.threshold.setTargetAtTime(this.masterLimiterEnabled ? -1.5 : 0, t, 0.02);
-      this.masterLimiter.ratio.setTargetAtTime(this.masterLimiterEnabled ? 20 : 1, t, 0.02);
+      if (this.masterGlue) {
+        this.masterGlue.threshold.setTargetAtTime(this.masterLimiterEnabled ? -16 : 0, t, 0.02);
+        this.masterGlue.ratio.setTargetAtTime(this.masterLimiterEnabled ? 2 : 1, t, 0.02);
+      }
+      if (this.masterLimiter) {
+        this.masterLimiter.threshold.setTargetAtTime(this.masterLimiterEnabled ? -1.0 : 0, t, 0.02);
+        this.masterLimiter.ratio.setTargetAtTime(this.masterLimiterEnabled ? 20 : 1, t, 0.02);
+      }
     }
   }
 
   getChannelTelemetry(id) {
     const ch = this.channels.get(id);
-    if (!ch) return { attached: false, gateOpen: true, ducking: false, reductionDb: 0 };
+    if (!ch) return { attached: false, gateOpen: true, ducking: false, reductionDb: 0, deEsserReductionDb: 0 };
     return {
       attached: true,
       gateOpen: ch.gateOpen,
       ducking: ch.ducking,
-      reductionDb: typeof ch.comp.reduction === "number" ? ch.comp.reduction : 0
+      reductionDb: typeof ch.comp.reduction === "number" ? ch.comp.reduction : 0,
+      deEsserReductionDb: typeof ch.deEsserReductionDb === "number" ? ch.deEsserReductionDb : 0
     };
   }
 

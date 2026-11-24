@@ -1,17 +1,26 @@
 // Real-time AudioWorklet processor for B5 Stream native macOS AVFoundation microphone capture.
-// Receives mono Int16-converted Float32 PCM chunks with optional linear resampling into AudioContext's sampleRate.
+// Features a 1-second ring buffer, 85 ms jitter pre-buffer (prevents IPC timing micro-cutouts),
+// smooth ±1% clock-drift compensation (prevents buffer overflow/underrun syllable skips),
+// and click-free fade-in/out on genuine underruns.
 
 class B5NativeMicProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.cap = 24000; // ~500 ms ring buffer @ 48 kHz
+    this.cap = Math.max(48000, Math.round(sampleRate)); // 1.0s ring buffer
     this.ring = new Float32Array(this.cap);
-    this.readPos = 0;
-    this.writePos = 0;
-    this.buffered = 0;
+    this.readPos = 0;      // Fractional read index for smooth drift compensation
+    this.writePos = 0;     // Integer write index
+    this.buffered = 0;     // Fractional available samples
     this.lastSample = 0;
-    this.maxBuffered = Math.round(sampleRate * 0.20); // cap drift at 200 ms
-    this.targetBuffered = Math.round(sampleRate * 0.06); // trim back to 60 ms
+
+    // Jitter buffer tuning (eliminates cutouts during brief UI/IPC pauses on busy CPUs)
+    this.prebufferSamples = Math.round(sampleRate * 0.085); // 85 ms jitter cushion
+    this.targetLow = Math.round(sampleRate * 0.055);        // Gently slow down below 55 ms
+    this.targetHigh = Math.round(sampleRate * 0.170);       // Gently speed up above 170 ms
+    this.maxBuffered = Math.round(sampleRate * 0.450);      // Emergency trim only above 450 ms
+    this.trimTarget = Math.round(sampleRate * 0.110);       // Trim to 110 ms on tab-wake burst
+    this.primed = false;
+    this.fadeInLeft = 0;
 
     this.port.onmessage = (ev) => {
       const msg = ev.data;
@@ -42,17 +51,24 @@ class B5NativeMicProcessor extends AudioWorkletProcessor {
     for (let i = 0; i < samples.length; i++) {
       this.ring[this.writePos] = samples[i];
       this.writePos = (this.writePos + 1) % cap;
-      if (this.buffered < cap) {
-        this.buffered++;
+      if (this.buffered < cap - 2) {
+        this.buffered += 1;
       } else {
         this.readPos = (this.readPos + 1) % cap;
       }
     }
-    // Keep latency tight if chunks arrive in a burst (e.g. after tab wake)
+
+    // Only hard-trim on extreme bursts (e.g. after system sleep or long stall >450ms)
     if (this.buffered > this.maxBuffered) {
-      const skip = this.buffered - this.targetBuffered;
+      const skip = Math.floor(this.buffered - this.trimTarget);
       this.readPos = (this.readPos + skip) % cap;
       this.buffered -= skip;
+      this.fadeInLeft = 64;
+    }
+
+    if (!this.primed && this.buffered >= this.prebufferSamples) {
+      this.primed = true;
+      this.fadeInLeft = 64;
     }
   }
 
@@ -63,19 +79,46 @@ class B5NativeMicProcessor extends AudioWorkletProcessor {
     const frames = ch0.length;
     const cap = this.cap;
 
+    if (!this.primed) {
+      for (let i = 0; i < frames; i++) {
+        this.lastSample *= 0.94;
+        ch0[i] = this.lastSample;
+      }
+      for (let c = 1; c < out.length; c++) out[c].set(ch0);
+      return true;
+    }
+
+    // Gentle ±1% playback rate nudge to absorb clock drift without cutting syllables
+    let step = 1.0;
+    if (this.buffered > this.targetHigh) step = 1.01;
+    else if (this.buffered < this.targetLow) step = 0.99;
+
     for (let i = 0; i < frames; i++) {
-      if (this.buffered > 0) {
-        const s = this.ring[this.readPos];
-        this.readPos = (this.readPos + 1) % cap;
-        this.buffered--;
+      if (this.buffered >= 2) {
+        const idx0 = Math.floor(this.readPos) % cap;
+        const idx1 = (idx0 + 1) % cap;
+        const frac = this.readPos - Math.floor(this.readPos);
+        let s = this.ring[idx0] + (this.ring[idx1] - this.ring[idx0]) * frac;
+
+        if (this.fadeInLeft > 0) {
+          const gain = (64 - this.fadeInLeft) / 64;
+          s = this.lastSample * (1 - gain) + s * gain;
+          this.fadeInLeft--;
+        }
+
+        this.readPos += step;
+        if (this.readPos >= cap) this.readPos -= cap;
+        this.buffered -= step;
         this.lastSample = s;
         ch0[i] = s;
       } else {
-        // Gentle decay to silence on underrun to avoid clicks
-        this.lastSample *= 0.92;
+        // True underrun: decay smoothly and re-prime to prevent rapid stutter-chopping
+        this.primed = false;
+        this.lastSample *= 0.94;
         ch0[i] = this.lastSample;
       }
     }
+
     for (let c = 1; c < out.length; c++) {
       out[c].set(ch0);
     }

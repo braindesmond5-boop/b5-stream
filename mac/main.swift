@@ -450,9 +450,18 @@ private final class NativeAudioCapture: NSObject, AVCaptureAudioDataOutputSample
                 return
             }
 
-            // Emit ~50 ms chunks (~20 IPC messages/sec) for lower main-thread overhead + snappy metering
-            let chunkFrames = max(512, currentSampleRate / 20)
+            // Emit ~30 ms chunks for steady jitter-buffer replenishment without starving the AudioWorklet
+            let chunkFrames = max(512, currentSampleRate / 33)
             guard pcmAccum.count >= chunkFrames else { return }
+
+            // If IPC is momentarily busy, keep accumulating (up to 450 ms) instead of discarding speech!
+            if inFlightCount >= 4 {
+                let maxAccum = max(chunkFrames * 2, (currentSampleRate * 9) / 20)
+                if pcmAccum.count > maxAccum {
+                    pcmAccum.removeFirst(pcmAccum.count - maxAccum)
+                }
+                return
+            }
 
             var sumSq: Double = 0
             var maxAbs: Double = 0
@@ -464,11 +473,6 @@ private final class NativeAudioCapture: NSObject, AVCaptureAudioDataOutputSample
             }
             let rms = sqrt(sumSq / Double(pcmAccum.count))
             let rmsDb = rms > 0.0001 ? max(-60.0, min(0.0, 20.0 * log10(rms))) : -60.0
-
-            if inFlightCount >= 2 {
-                pcmAccum.removeAll(keepingCapacity: true)
-                return
-            }
 
             let byteCount = pcmAccum.count * MemoryLayout<Int16>.size
             let b64: String = pcmAccum.withUnsafeBytes { rawBuf in

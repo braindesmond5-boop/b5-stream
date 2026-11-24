@@ -55,6 +55,9 @@
               <span>Saved Recordings</span>
             </button>
             <div class="menu-sep"></div>
+            <button class="menu-item" data-menu="help" role="menuitem">
+              <span>Pro Setup Guide &amp; Help</span><kbd>F1</kbd>
+            </button>
             <button class="menu-item" data-menu="shortcuts" role="menuitem">
               <span>Keyboard Shortcuts</span><kbd>?</kbd>
             </button>
@@ -136,6 +139,14 @@
             <rect x="11" y="4" width="7" height="12" rx="1.2"/>
           </svg>
           <span>Studio Mode</span>
+        </button>
+
+        <button id="helpBtn" class="tb-btn icon-only bordered" title="Pro Setup Guide &amp; Help (F1)" aria-label="Pro Setup Guide &amp; Help">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
         </button>
 
         <button id="settingsBtn" class="tb-btn icon-only bordered" title="Output &amp; Settings (,)" aria-label="Settings">
@@ -341,9 +352,9 @@
         <div class="mod-header">
           <div class="mod-title-group">
             <span class="mod-title">Audio Mixer</span>
-            <span class="mod-meta">dBFS</span>
+            <button id="lufsBadge" class="lufs-pill" data-zone="idle" type="button" title="Broadcast Loudness (Target: -14 LUFS for YouTube/Facebook/Twitch · Click to reset Integrated)">-- LUFS</button>
           </div>
-          <button id="openDspBtn" class="hw-btn xs ghost" title="Audio DSP Filters: EQ, Gate, Compressor, Sync Delay, Auto-Duck (D)">Filters</button>
+          <button id="openDspBtn" class="hw-btn xs ghost" title="Audio DSP Filters: HPF, De-Esser, EQ, Gate, Compressor, Sync Delay, Auto-Duck (D)">Filters</button>
         </div>
         <div class="hmixer-list">
           <div class="h-track" data-ch="mic">
@@ -407,7 +418,7 @@
             <div class="ht-top">
               <div class="ht-title-wrap">
                 <span class="ht-name">Master Out</span>
-                <span class="lim-tag" title="Master -1.5 dB Broadcast Limiter active">LIM</span>
+                <span class="lim-tag" title="Master Bus Glue + -1.0 dBTP True-Peak Brickwall Limiter active">LIM -1dB</span>
               </div>
               <div class="ht-right">
                 <span class="ht-db" id="masterDb">0.0 dB</span>
@@ -532,6 +543,14 @@
 
             <label class="toggle-row">
               <div>
+                <div class="toggle-title">Auto-Reconnect on Network Drop</div>
+                <div class="toggle-sub">Automatically reconnects your RTMP stream up to 5 times if Wi-Fi briefly blips.</div>
+              </div>
+              <input id="autoReconnectCheck" type="checkbox" class="hw-switch" checked />
+            </label>
+
+            <label class="toggle-row">
+              <div>
                 <div class="toggle-title">Keep Computer Awake While Live or Recording</div>
                 <div class="toggle-sub">Prevents macOS / Windows display sleep during long services.</div>
               </div>
@@ -588,6 +607,16 @@
                 <button class="chip-btn" data-add-preset="custom">+ Custom RTMP</button>
               </div>
             </div>
+            <div class="dsp-card" style="margin-top:8px">
+              <div class="dsp-card-head">
+                <div>
+                  <div class="dsp-card-title">Pre-Flight Connection Test</div>
+                  <div class="field-hint">Verify RTMP/RTMPS reachability &amp; server latency without going live.</div>
+                </div>
+                <button id="testRtmpConnBtn" class="hw-btn sm primary" type="button">Test Connections</button>
+              </div>
+              <div id="destTestResults" class="hp-dests"></div>
+            </div>
           </div>
 
           <!-- TAB 3: OUTPUT (ENCODER, BITRATE, RECORDING, REPLAY BUFFER) -->
@@ -613,16 +642,26 @@
             </div>
 
             <div class="form-group">
+              <label>One-Click Platform Quality Profiles (CBR · H.264 High · BT.709 · 2s Keyframe)</label>
+              <div class="preset-chips" style="margin-top:4px">
+                <button class="chip-btn" type="button" data-stream-profile="lownet">Low Net · 480p30</button>
+                <button class="chip-btn" type="button" data-stream-profile="church720">Church 720p30 (Best for older Macs)</button>
+                <button class="chip-btn" type="button" data-stream-profile="yt1080">YouTube / FB · 1080p30</button>
+                <button class="chip-btn" type="button" data-stream-profile="twitch60">Twitch / High Motion · 1080p60</button>
+              </div>
+            </div>
+
+            <div class="form-group">
               <div class="field-row">
                 <label for="bitrateRange">Video Bitrate</label>
                 <span id="bitrateVal" class="mono-val">2500 kbps</span>
               </div>
               <input id="bitrateRange" type="range" min="1000" max="10000" step="250" value="2500" class="h-slider" />
               <div class="preset-chips" style="margin-top:4px">
-                <button class="chip-btn" type="button" data-br-preset="1800">Low Net · 1800k</button>
-                <button class="chip-btn" type="button" data-br-preset="3000">Church 720p · 3000k</button>
-                <button class="chip-btn" type="button" data-br-preset="5500">Full HD · 5500k</button>
-                <button class="chip-btn" type="button" data-br-preset="8000">High · 8000k</button>
+                <button class="chip-btn" type="button" data-br-preset="1500">1500k</button>
+                <button class="chip-btn" type="button" data-br-preset="3000">3000k</button>
+                <button class="chip-btn" type="button" data-br-preset="4500">4500k</button>
+                <button class="chip-btn" type="button" data-br-preset="6000">6000k</button>
               </div>
             </div>
 
@@ -979,7 +1018,7 @@
       </div>
       <div class="modal-body modal-scroll" id="dspModalBody"></div>
       <div class="modal-footer">
-        <span id="dspTelemetryBar" class="field-hint">Master -1.5 dBFS brickwall limiter active</span>
+        <span id="dspTelemetryBar" class="field-hint">Master Bus Glue + -1.0 dBTP True-Peak Limiter active · Target -14 LUFS</span>
         <div class="modal-footer-right">
           <button id="dspResetChBtn" class="hw-btn sm">Reset Channel</button>
           <button id="dspCloseDoneBtn" class="hw-btn sm primary">Done</button>
@@ -1028,6 +1067,34 @@
         <div class="modal-footer-right">
           <button id="confirmCancelBtn" class="hw-btn sm">Cancel</button>
           <button id="confirmOkBtn" class="hw-btn sm primary">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRO BROADCAST SETUP GUIDE & HELP MODAL -->
+  <div id="helpModalBackdrop" class="modal-backdrop" hidden>
+    <div class="hw-modal xl" role="dialog" aria-modal="true" aria-label="Pro Broadcast Setup Guide &amp; Help">
+      <div class="modal-header">
+        <div class="modal-header-left">
+          <h3>Pro Broadcast Setup &amp; Help</h3>
+          <div class="drawer-tabs sm" id="helpTabBar">
+            <button class="d-tab active" data-htab="quickstart">Quick Start</button>
+            <button class="d-tab" data-htab="audio">Pro Audio (-14 LUFS)</button>
+            <button class="d-tab" data-htab="platforms">Platforms &amp; Keys</button>
+            <button class="d-tab" data-htab="workflow">Live Production</button>
+            <button class="d-tab" data-htab="troubleshooting">Troubleshooting</button>
+          </div>
+        </div>
+        <button id="closeHelpModalBtn" class="modal-close-btn" aria-label="Close Help" title="Close (Esc)">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <div class="modal-body modal-scroll" id="helpModalBody"></div>
+      <div class="modal-footer">
+        <span class="field-hint">Tip: Press <strong>F1</strong> anytime for Setup Help · Press <strong>?</strong> for Keyboard Shortcuts</span>
+        <div class="modal-footer-right">
+          <button id="helpDoneBtn" class="hw-btn sm primary">Done</button>
         </div>
       </div>
     </div>

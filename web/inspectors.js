@@ -1151,12 +1151,17 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
       gainDb: Number.isFinite(Number(rawDsp.gainDb)) ? Number(rawDsp.gainDb) : 0,
       syncOffsetMs: Number.isFinite(Number(rawDsp.syncOffsetMs)) ? Number(rawDsp.syncOffsetMs) : 0,
       pan: Number.isFinite(Number(rawDsp.pan)) ? Number(rawDsp.pan) : 0,
+      hpfFreq: Number.isFinite(Number(rawDsp.hpfFreq)) ? Number(rawDsp.hpfFreq) : 85,
       eqLow: Number.isFinite(Number(rawDsp.eqLow)) ? Number(rawDsp.eqLow) : 0,
       eqMid: Number.isFinite(Number(rawDsp.eqMid)) ? Number(rawDsp.eqMid) : 0,
       eqHigh: Number.isFinite(Number(rawDsp.eqHigh)) ? Number(rawDsp.eqHigh) : 0,
+      deEsserAmount: Number.isFinite(Number(rawDsp.deEsserAmount)) ? Number(rawDsp.deEsserAmount) : 5,
+      deEsserFreq: Number.isFinite(Number(rawDsp.deEsserFreq)) ? Number(rawDsp.deEsserFreq) : 6500,
       gateThresholdDb: Number.isFinite(Number(rawDsp.gateThresholdDb)) ? Number(rawDsp.gateThresholdDb) : -42,
+      gateHoldMs: Number.isFinite(Number(rawDsp.gateHoldMs)) ? Number(rawDsp.gateHoldMs) : 260,
       compThresholdDb: Number.isFinite(Number(rawDsp.compThresholdDb)) ? Number(rawDsp.compThresholdDb) : -18,
       compRatio: Number.isFinite(Number(rawDsp.compRatio)) ? Number(rawDsp.compRatio) : 4,
+      compMakeupDb: Number.isFinite(Number(rawDsp.compMakeupDb)) ? Number(rawDsp.compMakeupDb) : 0,
       duckAmountDb: Number.isFinite(Number(rawDsp.duckAmountDb)) ? Number(rawDsp.duckAmountDb) : -12
     };
     const isMic = activeCh === "mic";
@@ -1210,6 +1215,45 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
         </div>
       </div>
 
+      <div class="form-grid-2">
+        <div class="dsp-card">
+          <div class="dsp-card-head">
+            <div>
+              <span class="dsp-card-title">High-Pass Filter (Rumble Cut)</span>
+              <div class="field-hint">Strips HVAC hum, mic bumps &amp; low-end mud</div>
+            </div>
+            <input id="dspHpfEn" type="checkbox" class="hw-switch" ${dsp.hpfEnabled ? "checked" : ""} />
+          </div>
+          <div class="form-group">
+            <div class="field-row"><label>Cutoff Frequency</label><span id="dspHpfFreqVal" class="mono-val">${Math.round(dsp.hpfFreq)} Hz</span></div>
+            <input id="dspHpfFreq" type="range" min="40" max="200" step="5" value="${dsp.hpfFreq}" class="h-slider" />
+          </div>
+        </div>
+
+        <div class="dsp-card">
+          <div class="dsp-card-head">
+            <div>
+              <span class="dsp-card-title">Dynamic De-Esser</span>
+              <div class="field-hint">Tames harsh "S / T / Sh" sibilance</div>
+            </div>
+            <div class="form-inline">
+              <span id="dspDeEssBadge" class="dsp-badge">${dsp.deEsserEnabled ? "0.0 dB" : "Off"}</span>
+              <input id="dspDeEssEn" type="checkbox" class="hw-switch" ${dsp.deEsserEnabled ? "checked" : ""} />
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <div class="field-row"><label>Strength</label><span id="dspDeEssAmtVal" class="mono-val">${Number(dsp.deEsserAmount).toFixed(1)} dB</span></div>
+              <input id="dspDeEssAmt" type="range" min="1" max="10" step="0.5" value="${dsp.deEsserAmount}" class="h-slider" />
+            </div>
+            <div class="form-group">
+              <div class="field-row"><label>Focus</label><span id="dspDeEssFreqVal" class="mono-val">${(dsp.deEsserFreq / 1000).toFixed(1)} kHz</span></div>
+              <input id="dspDeEssFreq" type="range" min="4500" max="9000" step="250" value="${dsp.deEsserFreq}" class="h-slider" />
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="dsp-card">
         <div class="dsp-card-head">
           <span class="dsp-card-title">3-Band Broadcast Equalizer</span>
@@ -1244,11 +1288,15 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
             <div class="field-row"><label>Threshold</label><span id="dspGateThVal" class="mono-val">${dsp.gateThresholdDb} dB</span></div>
             <input id="dspGateTh" type="range" min="-60" max="-15" step="1" value="${dsp.gateThresholdDb}" class="h-slider" />
           </div>
+          <div class="form-group">
+            <div class="field-row"><label>Hold Time</label><span id="dspGateHoldVal" class="mono-val">${Math.round(dsp.gateHoldMs)} ms</span></div>
+            <input id="dspGateHold" type="range" min="80" max="600" step="20" value="${dsp.gateHoldMs}" class="h-slider" />
+          </div>
         </div>
 
         <div class="dsp-card">
           <div class="dsp-card-head">
-            <span class="dsp-card-title">Compressor</span>
+            <span class="dsp-card-title">Broadcast Compressor</span>
             <div class="form-inline">
               <span id="dspCompBadge" class="dsp-badge">${dsp.compEnabled ? "0.0 dB" : "Off"}</span>
               <input id="dspCompEn" type="checkbox" class="hw-switch" ${dsp.compEnabled ? "checked" : ""} />
@@ -1258,9 +1306,15 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
             <div class="field-row"><label>Threshold</label><span id="dspCompThVal" class="mono-val">${dsp.compThresholdDb} dB</span></div>
             <input id="dspCompTh" type="range" min="-40" max="0" step="1" value="${dsp.compThresholdDb}" class="h-slider" />
           </div>
-          <div class="form-group">
-            <div class="field-row"><label>Ratio</label><span id="dspCompRatVal" class="mono-val">${dsp.compRatio}:1</span></div>
-            <input id="dspCompRat" type="range" min="1" max="16" step="0.5" value="${dsp.compRatio}" class="h-slider" />
+          <div class="form-grid-2">
+            <div class="form-group">
+              <div class="field-row"><label>Ratio</label><span id="dspCompRatVal" class="mono-val">${dsp.compRatio}:1</span></div>
+              <input id="dspCompRat" type="range" min="1" max="16" step="0.5" value="${dsp.compRatio}" class="h-slider" />
+            </div>
+            <div class="form-group">
+              <div class="field-row"><label>Makeup</label><span id="dspCompMkVal" class="mono-val">+${Number(dsp.compMakeupDb).toFixed(1)} dB</span></div>
+              <input id="dspCompMk" type="range" min="0" max="12" step="0.5" value="${dsp.compMakeupDb}" class="h-slider" />
+            </div>
           </div>
         </div>
       </div>
@@ -1309,6 +1363,13 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
       patch({ monitorMode: e.target.value });
     };
 
+    $("dspHpfEn").onchange = (e) => patch({ hpfEnabled: e.target.checked });
+    $("dspHpfFreq").oninput = (e) => { const v = Number(e.target.value); $("dspHpfFreqVal").textContent = `${Math.round(v)} Hz`; patch({ hpfFreq: v }); };
+
+    $("dspDeEssEn").onchange = (e) => { patch({ deEsserEnabled: e.target.checked }); refreshTelemetry(); };
+    $("dspDeEssAmt").oninput = (e) => { const v = Number(e.target.value); $("dspDeEssAmtVal").textContent = `${v.toFixed(1)} dB`; patch({ deEsserAmount: v }); };
+    $("dspDeEssFreq").oninput = (e) => { const v = Number(e.target.value); $("dspDeEssFreqVal").textContent = `${(v / 1000).toFixed(1)} kHz`; patch({ deEsserFreq: v }); };
+
     $("dspEqEn").onchange = (e) => patch({ eqEnabled: e.target.checked });
     $("dspEqL").oninput = (e) => { const v = Number(e.target.value); $("dspEqLVal").textContent = `${v > 0 ? "+" : ""}${v} dB`; patch({ eqLow: v }); };
     $("dspEqM").oninput = (e) => { const v = Number(e.target.value); $("dspEqMVal").textContent = `${v > 0 ? "+" : ""}${v} dB`; patch({ eqMid: v }); };
@@ -1316,10 +1377,12 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
 
     $("dspGateEn").onchange = (e) => { patch({ gateEnabled: e.target.checked }); refreshTelemetry(); };
     $("dspGateTh").oninput = (e) => { const v = Number(e.target.value); $("dspGateThVal").textContent = `${v} dB`; patch({ gateThresholdDb: v }); };
+    $("dspGateHold").oninput = (e) => { const v = Number(e.target.value); $("dspGateHoldVal").textContent = `${Math.round(v)} ms`; patch({ gateHoldMs: v }); };
 
     $("dspCompEn").onchange = (e) => { patch({ compEnabled: e.target.checked }); refreshTelemetry(); };
     $("dspCompTh").oninput = (e) => { const v = Number(e.target.value); $("dspCompThVal").textContent = `${v} dB`; patch({ compThresholdDb: v }); };
     $("dspCompRat").oninput = (e) => { const v = Number(e.target.value); $("dspCompRatVal").textContent = `${v}:1`; patch({ compRatio: v }); };
+    $("dspCompMk").oninput = (e) => { const v = Number(e.target.value); $("dspCompMkVal").textContent = `+${v.toFixed(1)} dB`; patch({ compMakeupDb: v }); };
 
     if (!isMic) {
       $("dspDuckEn").onchange = (e) => { patch({ duckEnabled: e.target.checked }); refreshTelemetry(); };
@@ -1336,6 +1399,12 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
     if (stBadge) {
       stBadge.textContent = tel.attached ? "Signal Active" : "No Audio Signal";
       stBadge.className = `dsp-badge ${tel.attached ? "open" : ""}`;
+    }
+    const deBadge = $("dspDeEssBadge");
+    if (deBadge) {
+      const cut = Math.min(0, tel.deEsserReductionDb || 0);
+      deBadge.textContent = !dsp.deEsserEnabled ? "Off" : `${cut.toFixed(1)} dB`;
+      deBadge.className = `dsp-badge ${dsp.deEsserEnabled && cut < -0.4 ? "active" : ""}`;
     }
     const gBadge = $("dspGateBadge");
     if (gBadge) {

@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import net from "node:net";
 import { normalizeReference, BibleService } from "../server/bible.js";
-import { buildFfmpegArgs, buildRtmpUrl, parseFfmpegStats, parseRtmpFailure, redactStreamKeys, computeStreamHealth } from "../server/ffmpeg.js";
+import { buildFfmpegArgs, buildRtmpUrl, parseFfmpegStats, parseRtmpFailure, redactStreamKeys, computeStreamHealth, testRtmpDestination } from "../server/ffmpeg.js";
+import { DEFAULT_DSP, DSP_PRESETS } from "../web/audio.js";
 import { validateNetcamUrl } from "../server/netcam.js";
 import { ReplayBuffer } from "../server/replay.js";
 import { Store, validateRecordingsDir } from "../server/store.js";
@@ -35,6 +37,9 @@ test("buildFfmpegArgs uses h264_videotoolbox on macOS and libx264 on Windows", (
   });
   assert.ok(macArgs.includes("h264_videotoolbox"));
   assert.ok(macArgs.includes("-allow_sw"));
+  assert.ok(macArgs.includes("high"));
+  assert.ok(macArgs.includes("bt709"));
+  assert.ok(macArgs.includes("aac_low"));
   assert.ok(macArgs.includes("rtmp://a.rtmp.youtube.com/live2/abc"));
 
   const winArgs = buildFfmpegArgs({
@@ -43,6 +48,35 @@ test("buildFfmpegArgs uses h264_videotoolbox on macOS and libx264 on Windows", (
     encoder: "auto"
   });
   assert.ok(winArgs.includes("libx264"));
+  assert.ok(winArgs.includes("-sc_threshold"));
+  assert.ok(winArgs.includes("-keyint_min"));
+});
+
+test("testRtmpDestination validates URLs and measures live TCP reachability", async () => {
+  const bad = await testRtmpDestination({ id: "x", name: "Bad", url: "http://example.com" });
+  assert.equal(bad.ok, false);
+
+  const srv = net.createServer((sock) => sock.end());
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const { port } = srv.address();
+  try {
+    const ok = await testRtmpDestination({ id: "local", name: "Local RTMP", url: `rtmp://127.0.0.1:${port}/live`, key: "k" }, 2000);
+    assert.equal(ok.ok, true);
+    assert.equal(typeof ok.latencyMs, "number");
+    assert.match(ok.detail, /Reachable/);
+  } finally {
+    srv.close();
+  }
+});
+
+test("Broadcast audio DSP defaults and church presets expose HPF, De-Esser, Gate Hold, and Comp Makeup", () => {
+  assert.equal(DEFAULT_DSP.hpfFreq, 85);
+  assert.equal(DEFAULT_DSP.gateHoldMs, 260);
+  assert.equal(DEFAULT_DSP.deEsserFreq, 6500);
+  assert.equal(DEFAULT_DSP.compMakeupDb, 0);
+  assert.ok(DSP_PRESETS.sermon.hpfEnabled && DSP_PRESETS.sermon.deEsserEnabled && DSP_PRESETS.sermon.compMakeupDb > 0);
+  assert.ok(DSP_PRESETS.worship.hpfEnabled && DSP_PRESETS.worship.gateEnabled === false);
+  assert.ok(DSP_PRESETS.soundboard.hpfEnabled && DSP_PRESETS.soundboard.gateEnabled === false);
 });
 
 test("buildFfmpegArgs uses tee muxer for multistream + local recording", () => {
