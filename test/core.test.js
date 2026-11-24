@@ -1,0 +1,131 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { normalizeReference, BibleService } from "../server/bible.js";
+import { buildFfmpegArgs, buildRtmpUrl, parseFfmpegStats } from "../server/ffmpeg.js";
+import { validateNetcamUrl } from "../server/netcam.js";
+import { ReplayBuffer } from "../server/replay.js";
+import { Store, validateRecordingsDir } from "../server/store.js";
+import { buildQrMatrix, renderQrSvg } from "../web/qr.js";
+
+test("normalizeReference expands common Bible book abbreviations", () => {
+  assert.equal(normalizeReference("jn 3:16"), "John 3:16");
+  assert.equal(normalizeReference("ps 23:1-3"), "Psalm 23:1-3");
+  assert.equal(normalizeReference("1cor 13:4-7"), "1 Corinthians 13:4-7");
+  assert.equal(normalizeReference("phil 4:13"), "Philippians 4:13");
+});
+
+test("BibleService resolves offline KJV verses without network", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "b5stream-bible-"));
+  const svc = new BibleService(tmp);
+  const v = await svc.lookup("jn 3:16", "kjv");
+  assert.equal(v.reference, "John 3:16");
+  assert.equal(v.source, "offline");
+  assert.match(v.text, /everlasting life/);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test("buildFfmpegArgs uses h264_videotoolbox on macOS and libx264 on Windows", () => {
+  const macArgs = buildFfmpegArgs({
+    destinations: [{ enabled: true, url: "rtmp://a.rtmp.youtube.com/live2", key: "abc" }],
+    platform: "darwin",
+    encoder: "auto"
+  });
+  assert.ok(macArgs.includes("h264_videotoolbox"));
+  assert.ok(macArgs.includes("-allow_sw"));
+  assert.ok(macArgs.includes("rtmp://a.rtmp.youtube.com/live2/abc"));
+
+  const winArgs = buildFfmpegArgs({
+    destinations: [{ enabled: true, url: "rtmp://a.rtmp.youtube.com/live2", key: "abc" }],
+    platform: "win32",
+    encoder: "auto"
+  });
+  assert.ok(winArgs.includes("libx264"));
+});
+
+test("buildFfmpegArgs uses tee muxer for multistream + local recording", () => {
+  const args = buildFfmpegArgs({
+    destinations: [
+      { enabled: true, url: "rtmp://yt/live2", key: "k1" },
+      { enabled: true, url: "rtmps://fb/rtmp", key: "k2" }
+    ],
+    recordFile: "/tmp/service.mp4",
+    platform: "darwin"
+  });
+  assert.ok(args.includes("tee"));
+  const teeTarget = args[args.length - 1];
+  assert.match(teeTarget, /onfail=ignore\]rtmp:\/\/yt\/live2\/k1/);
+  assert.match(teeTarget, /onfail=ignore\]rtmps:\/\/fb\/rtmp\/k2/);
+  assert.match(teeTarget, /\/tmp\/service\.mp4/);
+});
+
+test("buildRtmpUrl rejects non-RTMP schemes and tee injection payloads", () => {
+  assert.throws(() => buildRtmpUrl({ url: "/etc/passwd", key: "" }));
+  assert.throws(() => buildRtmpUrl({ url: "file:///tmp/out.flv", key: "" }));
+  assert.throws(() => buildRtmpUrl({ url: "rtmp://yt/live2", key: "abc|[f=flv]/tmp/pwn.flv" }));
+  assert.throws(() => buildRtmpUrl({ url: "-f flv", key: "" }));
+  assert.equal(buildRtmpUrl({ url: "rtmps://live.example.com/app/", key: "my-key" }), "rtmps://live.example.com/app/my-key");
+});
+
+test("validateNetcamUrl blocks loopback, link-local SSRF, and unsupported protocols", () => {
+  assert.equal(validateNetcamUrl("http://127.0.0.1:4355/api/state").ok, false);
+  assert.equal(validateNetcamUrl("rtsp://localhost:554/stream").ok, false);
+  assert.equal(validateNetcamUrl("http://169.254.169.254/latest/meta-data").ok, false);
+  assert.equal(validateNetcamUrl("file:///etc/hosts").ok, false);
+  assert.equal(validateNetcamUrl("srt://192.168.1.50:9000").ok, false);
+  assert.equal(validateNetcamUrl("rtsp://192.168.1.50:554/stream1").ok, true);
+});
+
+test("ReplayBuffer detects both WebM EBML and MP4 ftyp init headers cleanly", () => {
+  const rb = new ReplayBuffer();
+  rb.arm(30);
+  const ebml = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x01, 0x02]);
+  const chunk = Buffer.from([0x01, 0x02, 0x03, 0x04]);
+  rb.push(ebml);
+  rb.push(chunk);
+  assert.equal(rb.chunks.length, 1);
+
+  // New Safari/WKWebView MP4 ftyp segment resets buffer cleanly
+  const ftyp = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+  rb.push(ftyp);
+  assert.equal(rb.chunks.length, 0);
+  assert.deepEqual(rb.initChunk, ftyp);
+  rb.push(chunk);
+  assert.equal(rb.chunks.length, 1);
+});
+
+test("parseFfmpegStats extracts fps, bitrate, time, speed", () => {
+  const st = parseFfmpegStats("frame=  310 fps= 30.1 q=-0.0 size= 2048kB time=00:00:10.33 bitrate=1623.4kbits/s speed=1.00x");
+  assert.equal(st.fps, "30.1");
+  assert.equal(st.bitrate, "1623.4kbits/s");
+  assert.equal(st.time, "00:00:10.33");
+  assert.equal(st.speed, "1.00x");
+});
+
+test("Store persists config atomically and rejects unsafe recordingsDir (.app bundles)", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "b5stream-store-"));
+  const s1 = new Store(tmp);
+  s1.save({ churchName: "Victory Chapel", recordingsDir: "/System/Applications/Calculator.app" });
+  const s2 = new Store(tmp);
+  assert.equal(s2.config.churchName, "Victory Chapel");
+  assert.ok(!s2.config.recordingsDir.endsWith(".app"));
+  assert.notEqual(validateRecordingsDir("/Applications/Safari.app", "/tmp/fallback"), "/Applications/Safari.app");
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test("QR generator preserves ISO/IEC 18004 mandatory dark module (N-8, 8) and 4-module quiet zone", () => {
+  const samples = [
+    "https://10.0.0.1:4356/m",
+    "https://192.168.1.50:4356/mobile-cam?room=src-abc123",
+    "https://192.168.100.200:4356/mobile-cam?room=src-longroomidentifier-987654321"
+  ];
+  for (const url of samples) {
+    const grid = buildQrMatrix(url);
+    const N = grid.length;
+    assert.equal(grid[N - 8][8], 1, `Mandatory dark module (N-8, 8) must be 1 for N=${N}`);
+    const svg = renderQrSvg(url, 176);
+    assert.ok(svg.includes(`viewBox="0 0 ${N + 8} ${N + 8}"`), "Quiet zone must be 4 modules on each side");
+  }
+});

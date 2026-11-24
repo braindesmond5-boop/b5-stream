@@ -1,0 +1,20 @@
+{
+  "name": "b5-stream",
+  "version": "0.1.0",
+  "private": true,
+  "description": "B5 Stream — Lightweight cross-platform church live streaming studio with built-in Bible quotations, hardware encoding, and mobile volunteer remote.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js",
+    "build:mac": "bash mac/build.sh",
+    "build:win": "node windows/build.mjs"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0",
+    "ws": "^8.18.0"
+  }
+}

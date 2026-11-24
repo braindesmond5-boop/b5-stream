@@ -1,0 +1,104 @@
+/* B5 Stream UX layer (toasts, dialogs, connection banner). Uses app.css variables with fallbacks. */
+
+/* Hide legacy single toast; replaced by stacked toasts from ux.js */
+#toast { display: none !important; }
+
+.ux-toast-stack {
+  position: fixed; right: 64px; bottom: 16px; z-index: 1000;
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+  pointer-events: none;
+}
+.ux-toast {
+  pointer-events: auto; cursor: pointer;
+  display: flex; align-items: center; gap: 10px;
+  min-width: 220px; max-width: 380px;
+  padding: 9px 12px;
+  background: var(--bg-dock, #1e1e23); color: var(--text, #f2f2f5);
+  border: 1px solid var(--border-strong, #373740);
+  border-left: 3px solid #5b8def;
+  border-radius: 7px;
+  font-size: 12px; line-height: 1.35;
+  box-shadow: 0 8px 24px rgba(0,0,0,.5);
+  opacity: 0; transform: translateY(6px);
+  transition: opacity .16s ease, transform .16s ease;
+}
+.ux-toast.show { opacity: 1; transform: none; }
+.ux-toast-icon {
+  flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 11px; font-weight: 700;
+  background: rgba(91,141,239,.18); color: #8fb1ff;
+}
+.ux-toast-msg { flex: 1; }
+.ux-toast-action {
+  background: none; border: 0; color: var(--accent, #e0b044);
+  font-weight: 600; font-size: 12px; cursor: pointer; padding: 0 2px;
+}
+.ux-success { border-left-color: #2fbf71; }
+.ux-success .ux-toast-icon { background: rgba(47,191,113,.18); color: #5fe09a; }
+.ux-error { border-left-color: #ef4444; }
+.ux-error .ux-toast-icon { background: rgba(239,68,68,.18); color: #ff8080; }
+.ux-warn { border-left-color: var(--accent, #e0b044); }
+.ux-warn .ux-toast-icon { background: var(--accent-dim, rgba(224,176,68,.14)); color: #f6d379; }
+
+/* Dialog */
+.ux-dialog-backdrop {
+  position: fixed; inset: 0; z-index: 1100;
+  background: rgba(5,7,12,.62);
+  display: grid; place-items: center;
+  opacity: 0; transition: opacity .14s ease;
+}
+.ux-dialog-backdrop.show { opacity: 1; }
+.ux-dialog {
+  width: min(420px, calc(100vw - 32px));
+  background: var(--bg-panel, #19191d);
+  border: 1px solid var(--border-strong, #373740);
+  border-radius: 10px;
+  padding: 18px;
+  display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.6);
+}
+.ux-dialog-title { font-size: 15px; font-weight: 650; color: var(--text, #eef1f6); }
+.ux-dialog-body { font-size: 12.5px; color: var(--text-soft, #b6bfce); line-height: 1.5; }
+.ux-dialog-body:empty { display: none; }
+.ux-dialog-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ux-check { font-size: 12px; padding-left: 22px; position: relative; color: var(--text-soft, #b6bfce); }
+.ux-check::before {
+  position: absolute; left: 0; top: 0; width: 16px; text-align: center; font-weight: 700;
+}
+.ux-check-ok::before { content: "✓"; color: #5fe09a; }
+.ux-check-warn::before { content: "!"; color: #f6d379; }
+.ux-check-error::before { content: "✕"; color: #ff8080; }
+.ux-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.btn.ux-danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+.btn.ux-danger:hover { background: #ef4444; }
+
+.ux-shortcuts {
+  display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center;
+  font-size: 12.5px; color: var(--text-soft, #b6bfce);
+}
+.ux-shortcuts kbd { justify-self: start; }
+
+/* Connection banner */
+.ux-conn-banner {
+  position: fixed; top: 0; left: 50%; z-index: 1200;
+  transform: translate(-50%, -110%);
+  padding: 7px 14px; border-radius: 0 0 8px 8px;
+  background: #b91c1c; color: #fff; font-size: 12px; font-weight: 600;
+  transition: transform .2s ease;
+}
+.ux-conn-banner.show { transform: translate(-50%, 0); }
+
+/* Collapsible PRISM right drawer */
+.prism-body.drawer-collapsed { grid-template-columns: 1fr 50px; }
+.prism-body.drawer-collapsed .prism-drawer { display: none; }
+
+/* Dirty save buttons & busy state */
+.btn.ux-dirty { border-color: var(--gold, #e5b84b); box-shadow: 0 0 0 2px var(--accent-dim, rgba(229,184,75,.14)); }
+.btn.ux-busy { opacity: .6; cursor: progress; }
+
+/* Visible keyboard focus for operators using the keyboard */
+.btn:focus-visible, .scene-card:focus-visible, .pill-toggle:focus-visible, .rail-btn:focus-visible,
+.seg-btn:focus-visible, .tab-btn:focus-visible, .subtab-btn:focus-visible,
+.verse-item:focus-visible, select:focus-visible, .input:focus-visible {
+  outline: 2px solid var(--gold, #e5b84b); outline-offset: 2px;
+}

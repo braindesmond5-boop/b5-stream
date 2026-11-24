@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>B5 Stream — Wireless Mobile Camera</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; height: 100dvh;
+      background: #000; color: #fafafa;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+      overflow: hidden;
+    }
+    .shell { display: flex; flex-direction: column; height: 100%; height: 100dvh; }
+    .bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+      background: #09090c; border-bottom: 1px solid #24242c; flex-shrink: 0;
+    }
+    .brand { font-size: 15px; font-weight: 600; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: #16161b; border: 1px solid #2c2c35; color: #c4c4cc;
+    }
+    .pill.live { background: rgba(34, 197, 94, 0.16); border-color: #22c55e; color: #86efac; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #71717a; }
+    .pill.live .dot { background: #22c55e; }
+    .stage {
+      flex: 1; min-height: 0; overflow: hidden;
+      position: relative; background: #040406;
+      display: flex; align-items: center; justify-content: center;
+    }
+    video { width: 100%; height: 100%; object-fit: contain; }
+    .hint { position: absolute; text-align: center; padding: 20px; color: #a1a1aa; font-size: 14px; max-width: 320px; }
+    .controls {
+      display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;
+      padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+      background: #09090c; border-top: 1px solid #24242c; flex-shrink: 0;
+    }
+    button {
+      height: 44px; border-radius: 8px; border: 1px solid #2d2d35;
+      background: #141419; color: #fafafa; font-size: 14px; font-weight: 600;
+    }
+    button.primary { background: #ef4444; border-color: #ef4444; color: #fff; grid-column: span 3; }
+    button.primary.active { background: #22c55e; border-color: #22c55e; color: #052e16; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="bar">
+      <span class="brand">B5 Mobile Cam</span>
+      <span id="statusPill" class="pill"><span class="dot"></span><span id="statusText">Ready</span></span>
+    </div>
+    <div class="stage">
+      <video id="localVideo" autoplay playsinline muted></video>
+      <div id="hintText" class="hint">Tap <strong>Start Wireless Camera</strong> below to stream this phone directly into B5 Stream over Wi-Fi.</div>
+    </div>
+    <div class="controls">
+      <button id="startBtn" class="primary">Start Wireless Camera</button>
+      <button id="flipBtn">Flip Lens</button>
+      <button id="resBtn">720p HD</button>
+      <button id="muteBtn">Mic On</button>
+    </div>
+  </div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const room = params.get("room") || "mobile-1";
+    const videoEl = document.getElementById("localVideo");
+    const hintEl = document.getElementById("hintText");
+    const statusPill = document.getElementById("statusPill");
+    const statusText = document.getElementById("statusText");
+    const startBtn = document.getElementById("startBtn");
+    const flipBtn = document.getElementById("flipBtn");
+    const resBtn = document.getElementById("resBtn");
+    const muteBtn = document.getElementById("muteBtn");
+
+    let stream = null;
+    let ws = null;
+    let wsRetryTimer = null;
+    let pc = null;
+    let pcRetryTimer = null;
+    let pendingIce = [];
+    let facingMode = "environment";
+    let highRes = false;
+    let micMuted = false;
+
+    function setStatus(text, live = false) {
+      statusText.textContent = text;
+      statusPill.classList.toggle("live", live);
+    }
+
+    function sendSig(msg) {
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "webrtc", room, from: "phone", ...msg }));
+    }
+
+    async function flushIce() {
+      if (!pc || !pc.remoteDescription) return;
+      const queued = pendingIce.splice(0);
+      for (const cand of queued) {
+        await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+      }
+    }
+
+    async function createPeer() {
+      clearTimeout(pcRetryTimer);
+      if (pc) { try { pc.close(); } catch {} pc = null; }
+      pendingIce = [];
+      if (!stream || !ws || ws.readyState !== 1) return;
+
+      const nextPc = new RTCPeerConnection({ iceServers: [] });
+      pc = nextPc;
+      stream.getTracks().forEach((t) => nextPc.addTrack(t, stream));
+      nextPc.onicecandidate = (ev) => {
+        if (pc === nextPc && ev.candidate) sendSig({ kind: "ice", candidate: ev.candidate });
+      };
+      nextPc.onconnectionstatechange = () => {
+        if (pc !== nextPc) return;
+        if (nextPc.connectionState === "connected") {
+          setStatus("Streaming Live", true);
+        } else if (nextPc.connectionState === "failed" || nextPc.connectionState === "disconnected") {
+          setStatus("Reconnecting…", false);
+          clearTimeout(pcRetryTimer);
+          pcRetryTimer = setTimeout(() => {
+            if (stream && ws && ws.readyState === 1 && pc === nextPc && nextPc.connectionState !== "connected") {
+              createPeer();
+            }
+          }, 1800);
+        }
+      };
+      const offer = await nextPc.createOffer();
+      if (pc !== nextPc) return;
+      await nextPc.setLocalDescription(offer);
+      sendSig({ kind: "offer", sdp: offer });
+    }
+
+    function connectWs() {
+      clearTimeout(wsRetryTimer);
+      if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const sock = new WebSocket(`${proto}//${location.host}/ws/control`);
+      ws = sock;
+      sock.onopen = () => {
+        if (ws !== sock) return;
+        setStatus("Connected to Studio", false);
+        if (stream) createPeer();
+      };
+      sock.onmessage = async (ev) => {
+        if (ws !== sock) return;
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch { return; }
+        if (msg.type !== "webrtc" || msg.room !== room || msg.from === "phone") return;
+        if (msg.kind === "answer" && pc && msg.sdp) {
+          await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp)).catch(() => {});
+          await flushIce();
+        } else if (msg.kind === "ice" && pc && msg.candidate) {
+          if (pc.remoteDescription) {
+            await pc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(() => {});
+          } else {
+            pendingIce.push(msg.candidate);
+          }
+        } else if (msg.kind === "request-offer" && stream) {
+          await createPeer();
+        }
+      };
+      sock.onclose = () => {
+        if (ws !== sock) return;
+        ws = null;
+        if (stream) {
+          setStatus("Studio offline — retrying…", false);
+          clearTimeout(wsRetryTimer);
+          wsRetryTimer = setTimeout(connectWs, 1500);
+        }
+      };
+    }
+
+    async function openCamera() {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (!navigator.mediaDevices?.getUserMedia) {
+        hintEl.innerHTML = "Camera requires HTTPS on mobile browsers. Make sure you opened the <strong>https://</strong> QR link and tapped Continue.";
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode, width: { ideal: highRes ? 1920 : 1280 }, height: { ideal: highRes ? 1080 : 720 }, frameRate: { ideal: 30 } },
+          audio: true
+        });
+        stream.getAudioTracks().forEach((t) => { t.enabled = !micMuted; });
+        videoEl.srcObject = stream;
+        await videoEl.play();
+        hintEl.style.display = "none";
+        startBtn.textContent = "Camera Streaming (Tap to Stop)";
+        startBtn.classList.add("active");
+        if (!ws || ws.readyState > 1) connectWs();
+        else if (ws.readyState === 1) await createPeer();
+        // If ws.readyState === 0 (CONNECTING), sock.onopen will call createPeer() automatically!
+      } catch (e) {
+        setStatus("Camera Error", false);
+        hintEl.style.display = "block";
+        hintEl.textContent = e.message || "Allow camera permission to continue.";
+      }
+    }
+
+    startBtn.onclick = () => {
+      if (stream) {
+        clearTimeout(pcRetryTimer);
+        clearTimeout(wsRetryTimer);
+        sendSig({ kind: "bye" });
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+        if (pc) { try { pc.close(); } catch {} pc = null; }
+        pendingIce = [];
+        videoEl.srcObject = null;
+        hintEl.style.display = "block";
+        startBtn.textContent = "Start Wireless Camera";
+        startBtn.classList.remove("active");
+        setStatus("Stopped", false);
+      } else {
+        openCamera();
+      }
+    };
+
+    flipBtn.onclick = () => {
+      facingMode = facingMode === "environment" ? "user" : "environment";
+      if (stream) openCamera();
+    };
+
+    resBtn.onclick = () => {
+      highRes = !highRes;
+      resBtn.textContent = highRes ? "1080p HD" : "720p HD";
+      if (stream) openCamera();
+    };
+
+    muteBtn.onclick = () => {
+      micMuted = !micMuted;
+      muteBtn.textContent = micMuted ? "Mic Muted" : "Mic On";
+      if (stream) stream.getAudioTracks().forEach((t) => { t.enabled = !micMuted; });
+    };
+
+    window.addEventListener("pagehide", () => {
+      if (stream) sendSig({ kind: "bye" });
+    });
+  </script>
+</body>
+</html>

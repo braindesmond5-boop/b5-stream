@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="108" fill="#101217"/>
+  <rect x="18" y="18" width="476" height="476" rx="92" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="6"/>
+  <rect x="64" y="64" width="384" height="384" rx="58" fill="#171a21" stroke="#ffffff" stroke-opacity="0.06" stroke-width="4"/>
+  <!-- Tally LED -->
+  <circle cx="386" cy="126" r="20" fill="#e53935"/>
+  <circle cx="386" cy="126" r="34" fill="#e53935" fill-opacity="0.22"/>
+  <!-- Precision B5 monogram -->
+  <text x="242" y="328" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', Helvetica, Arial, sans-serif" font-weight="800" font-size="184" letter-spacing="-10" fill="#f3f4f6">B5</text>
+  <!-- Broadcast baseline bar -->
+  <rect x="112" y="366" width="288" height="10" rx="5" fill="#2a303c"/>
+  <rect x="112" y="366" width="124" height="10" rx="5" fill="#e53935"/>
+</svg>

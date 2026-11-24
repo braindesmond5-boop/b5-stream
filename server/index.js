@@ -1,0 +1,694 @@
+// B5 Stream local server: serves Studio UI + Volunteer Remote + Bible API + FFmpeg WebSocket pipeline.
+import http from "node:http";
+import https from "node:https";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { WebSocketServer } from "ws";
+import { Store, validateRecordingsDir } from "./store.js";
+import { BibleService } from "./bible.js";
+import { StreamRunner } from "./ffmpeg.js";
+import { NetcamManager } from "./netcam.js";
+import { ReplayBuffer } from "./replay.js";
+import { ensureLocalTlsCert } from "./https-helper.js";
+import { keepAwake } from "./awake.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const WEB_DIR = fs.realpathSync(path.join(ROOT, "web"));
+const DATA_DIR = path.join(ROOT, "data");
+const ASSETS_DIR = path.join(DATA_DIR, "assets");
+const PORT = Number(process.env.B5_STREAM_PORT || 4355);
+const HTTPS_PORT = Number(process.env.B5_STREAM_HTTPS_PORT || (PORT + 1));
+
+fs.mkdirSync(ASSETS_DIR, { recursive: true });
+const REAL_ASSETS_DIR = fs.realpathSync(ASSETS_DIR);
+
+const store = new Store(DATA_DIR);
+const bible = new BibleService(DATA_DIR);
+const netcams = new NetcamManager();
+const replayBuf = new ReplayBuffer();
+let httpsEnabled = false;
+let httpsServer = null;
+let activeMediaSocket = null;
+
+// Live shared overlay state (synced in real time between Studio and Mobile Volunteer Remotes)
+const liveState = {
+  activeScene: "scene-1",
+  transition: "fade",
+  transitionMs: 350,
+  ftb: false,
+  lowerThird: null,
+  bible: null,
+  bibleStyle: "lower-third", // "lower-third" | "fullscreen"
+  bibleTheme: "gold", // "gold" | "glass" | "white"
+  showLogo: false,
+  countdownSeconds: 300,
+  countdownRemaining: 300,
+  countdownRunning: false,
+  tickerText: "",
+  showTicker: false,
+  streaming: false,
+  recording: false,
+  startedAt: null,
+  stats: null,
+  lastLog: ""
+};
+
+const PATCHABLE_STATE_KEYS = new Set([
+  "activeScene", "transition", "transitionMs", "ftb", "lowerThird",
+  "bible", "bibleStyle", "bibleTheme", "showLogo", "tickerText", "showTicker"
+]);
+
+// Countdown ticker (1s)
+const countdownTimer = setInterval(() => {
+  if (!liveState.countdownRunning) return;
+  if (liveState.countdownRemaining > 0) {
+    liveState.countdownRemaining -= 1;
+    broadcastControl({ type: "state", state: liveState });
+  } else {
+    liveState.countdownRunning = false;
+    broadcastControl({ type: "state", state: liveState });
+  }
+}, 1000);
+
+const runner = new StreamRunner({
+  onStats(stats) {
+    liveState.stats = stats;
+    broadcastControl({ type: "stats", stats });
+  },
+  onLog(line) {
+    liveState.lastLog = line;
+    broadcastControl({ type: "log", line });
+  },
+  onExit({ code, recordFile }) {
+    liveState.streaming = false;
+    liveState.recording = false;
+    liveState.startedAt = null;
+    liveState.stats = null;
+    keepAwake(false);
+    broadcastControl({ type: "stream-stopped", code, recordFile, state: liveState });
+  }
+});
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".ico": "image/x-icon",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+  ".m4v": "video/mp4",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".m4a": "audio/mp4"
+};
+
+function isLoopbackReq(req) {
+  const addr = String(req?.socket?.remoteAddress || "");
+  return addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
+}
+
+function isAllowedOrigin(req) {
+  const origin = req?.headers?.origin;
+  if (!origin) return true; // Non-browser / native WKWebView same-origin requests
+  try {
+    const u = new URL(origin);
+    const reqHost = String(req.headers.host || "").split(":")[0].toLowerCase();
+    const origHost = u.hostname.toLowerCase();
+    if (origHost === "localhost" || origHost === "127.0.0.1") return true;
+    if (reqHost && origHost === reqHost) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeConfigForClient(cfg, isLocal) {
+  if (isLocal) return cfg;
+  return {
+    ...cfg,
+    destinations: (cfg.destinations || []).map((d) => ({ ...d, key: "" }))
+  };
+}
+
+function sanitizeAssetFilename(raw) {
+  const base = path.basename(String(raw || "asset.bin"));
+  const ext = path.extname(base).toLowerCase().replace(/[^a-z0-9.]/g, "").slice(0, 12) || ".bin";
+  const stem = path.basename(base, path.extname(base))
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48) || "asset";
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${stem}${ext}`;
+}
+
+function safeResolveInside(realRoot, relPath) {
+  const candidate = path.resolve(realRoot, relPath);
+  if (candidate !== realRoot && !candidate.startsWith(realRoot + path.sep)) return null;
+  if (!fs.existsSync(candidate)) return null;
+  let realTarget;
+  try {
+    realTarget = fs.realpathSync(candidate);
+  } catch {
+    return null;
+  }
+  if (realTarget !== realRoot && !realTarget.startsWith(realRoot + path.sep)) return null;
+  if (fs.statSync(realTarget).isDirectory()) return null;
+  return realTarget;
+}
+
+function pipeFileStream(req, res, filePath, opts = undefined) {
+  if (req.method === "HEAD") {
+    return res.end();
+  }
+  const stream = fs.createReadStream(filePath, opts);
+  stream.on("error", () => {
+    if (!res.headersSent) {
+      res.writeHead(404);
+      res.end("Not found");
+    } else if (!res.destroyed) {
+      res.destroy();
+    }
+  });
+  res.on("close", () => stream.destroy());
+  return stream.pipe(res);
+}
+
+function serveFileWithRange(req, res, filePath, contentType) {
+  const stat = fs.statSync(filePath);
+  const total = stat.size;
+  const range = req.headers.range;
+  if (range) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+    if (m && (m[1] || m[2])) {
+      let start, end;
+      if (!m[1] && m[2]) {
+        // RFC 9110 suffix-byte-range-spec: bytes=-500
+        const suffix = parseInt(m[2], 10);
+        start = Math.max(0, total - suffix);
+        end = total - 1;
+      } else {
+        start = parseInt(m[1], 10);
+        end = m[2] ? Math.min(total - 1, parseInt(m[2], 10)) : total - 1;
+      }
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start >= total || start > end) {
+        res.writeHead(416, { "Content-Range": `bytes */${total}` });
+        return res.end();
+      }
+      res.writeHead(206, {
+        "Content-Range": `bytes ${start}-${end}/${total}`,
+        "Accept-Ranges": "bytes",
+        "Content-Length": end - start + 1,
+        "Content-Type": contentType,
+        "Cache-Control": "public, max-age=3600"
+      });
+      return pipeFileStream(req, res, filePath, { start, end });
+    }
+  }
+  res.writeHead(200, {
+    "Content-Length": total,
+    "Accept-Ranges": "bytes",
+    "Content-Type": contentType,
+    "Cache-Control": "public, max-age=3600"
+  });
+  return pipeFileStream(req, res, filePath);
+}
+
+function getLanIp() {
+  const nets = os.networkInterfaces();
+  for (const list of Object.values(nets)) {
+    for (const net of list || []) {
+      if (net.family === "IPv4" && !net.internal) return net.address;
+    }
+  }
+  return "127.0.0.1";
+}
+
+function getLanAddresses() {
+  const urls = [];
+  const nets = os.networkInterfaces();
+  for (const list of Object.values(nets)) {
+    for (const net of list || []) {
+      if (net.family === "IPv4" && !net.internal) {
+        urls.push(`http://${net.address}:${PORT}/remote`);
+      }
+    }
+  }
+  return urls;
+}
+
+function readJson(req) {
+  const ct = String(req.headers["content-type"] || "").toLowerCase();
+  if (req.method === "POST" && ct && !ct.includes("application/json")) {
+    return Promise.reject(Object.assign(new Error("Content-Type must be application/json"), { statusCode: 415 }));
+  }
+  return new Promise((resolve, reject) => {
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+      if (body.length > 5 * 1024 * 1024) {
+        req.destroy();
+        reject(Object.assign(new Error("Payload too large"), { statusCode: 413 }));
+      }
+    });
+    req.on("end", () => {
+      try { resolve(body ? JSON.parse(body) : {}); }
+      catch { reject(Object.assign(new Error("Invalid JSON body"), { statusCode: 400 })); }
+    });
+    req.on("error", reject);
+  });
+}
+
+function sendJson(res, status, data) {
+  if (res.headersSent || res.writableEnded || res.destroyed) return;
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(data));
+}
+
+const server = http.createServer(async (req, res) => {
+  let url;
+  try {
+    url = new URL(req.url || "/", `http://localhost:${PORT}`);
+  } catch {
+    return sendJson(res, 400, { error: "Malformed request URL" });
+  }
+  const pathname = url.pathname;
+  const isLocal = isLoopbackReq(req);
+
+  try {
+    if (req.method === "POST" && !isAllowedOrigin(req)) {
+      return sendJson(res, 403, { error: "Forbidden cross-origin request" });
+    }
+
+    const requireLocalAdmin = () => {
+      if (!isLocal) {
+        sendJson(res, 403, { error: "Studio admin endpoint is restricted to local loopback access." });
+        return false;
+      }
+      return true;
+    };
+
+    // --- API Routes ---
+    if (pathname === "/api/state" && req.method === "GET") {
+      const lanIp = getLanIp();
+      const lanBase = `http://${lanIp}:${PORT}`;
+      const mobileCamBase = httpsEnabled ? `https://${lanIp}:${HTTPS_PORT}` : lanBase;
+      return sendJson(res, 200, {
+        config: sanitizeConfigForClient(store.config, isLocal),
+        state: liveState,
+        replay: replayBuf.getStatus(),
+        remoteUrls: getLanAddresses(),
+        mobileCamBase,
+        overlayUrl: `${lanBase}/overlay`,
+        projectorUrl: `http://localhost:${PORT}/projector`,
+        platform: process.platform
+      });
+    }
+
+    if (pathname === "/api/config" && req.method === "POST") {
+      if (!requireLocalAdmin()) return;
+      const patch = await readJson(req);
+      const updated = store.save(patch);
+      broadcastControlConfig(updated);
+      return sendJson(res, 200, { config: updated });
+    }
+
+    if (pathname === "/api/bible/popular" && req.method === "GET") {
+      const q = url.searchParams.get("q") || "";
+      return sendJson(res, 200, { verses: bible.listOffline(q) });
+    }
+
+    if (pathname === "/api/bible/search" && req.method === "GET") {
+      const q = url.searchParams.get("q") || "";
+      const translation = url.searchParams.get("translation") || "kjv";
+      if (!q.trim()) return sendJson(res, 400, { error: "Enter a verse reference (e.g. John 3:16)" });
+      const verse = await bible.lookup(q, translation);
+      if (!verse) return sendJson(res, 404, { error: `Could not find "${q}". Check spelling or paste custom text.` });
+      return sendJson(res, 200, { verse });
+    }
+
+    if (pathname === "/api/stream/start" && req.method === "POST") {
+      if (!requireLocalAdmin()) return;
+      const body = await readJson(req);
+      const mode = body.mode || "both";
+      const cfg = store.config;
+      const destinations = (mode === "record") ? [] : cfg.destinations;
+      const recordLocal = mode === "record" || (mode === "both" && cfg.recordLocal);
+      const hasRtmp = destinations.some((d) => d.enabled && d.url && d.key);
+
+      if (!hasRtmp && !recordLocal) {
+        return sendJson(res, 400, { error: "Add a Stream Key in Settings or enable Local Recording first." });
+      }
+
+      const { recordFile } = runner.start({
+        destinations: hasRtmp ? destinations : [],
+        recordLocal,
+        recordFormat: cfg.recordFormat || "mp4",
+        recordPrefix: cfg.recordPrefix || "B5-Stream",
+        recordingsDir: validateRecordingsDir(cfg.recordingsDir),
+        bitrateKbps: cfg.bitrateKbps || 2500,
+        audioBitrateKbps: cfg.audioBitrateKbps || 128,
+        audioSampleRate: cfg.audioSampleRate || 44100,
+        audioChannels: cfg.audioChannels || 2,
+        keyframeSec: cfg.keyframeSec || 2,
+        fps: cfg.fps || 30,
+        encoder: cfg.encoder || "auto"
+      });
+
+      liveState.streaming = hasRtmp;
+      liveState.recording = recordLocal;
+      liveState.startedAt = Date.now();
+      liveState.lastLog = "";
+      if (cfg.keepAwakeEnabled !== false) keepAwake(true);
+      broadcastControl({ type: "state", state: liveState });
+      return sendJson(res, 200, { ok: true, recordFile, state: liveState });
+    }
+
+    if (pathname === "/api/stream/stop" && req.method === "POST") {
+      if (!requireLocalAdmin()) return;
+      runner.stop();
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (pathname === "/api/assets/upload" && req.method === "POST") {
+      if (!requireLocalAdmin()) return;
+      fs.mkdirSync(ASSETS_DIR, { recursive: true });
+      let rawName = "asset.bin";
+      try {
+        rawName = decodeURIComponent(String(req.headers["x-filename"] || "asset.bin"));
+      } catch {
+        return sendJson(res, 400, { error: "Malformed filename header" });
+      }
+      const fileName = sanitizeAssetFilename(rawName);
+      const destPath = path.join(ASSETS_DIR, fileName);
+      const MAX_BYTES = 500 * 1024 * 1024;
+      let bytes = 0;
+
+      await new Promise((resolve, reject) => {
+        const out = fs.createWriteStream(destPath);
+        let aborted = false;
+        const fail = (err) => {
+          if (aborted) return;
+          aborted = true;
+          out.once("close", () => {
+            try { fs.unlinkSync(destPath); } catch { /* ignore */ }
+          });
+          out.destroy();
+          reject(err);
+        };
+        req.on("data", (chunk) => {
+          bytes += chunk.length;
+          if (bytes > MAX_BYTES) {
+            req.destroy();
+            fail(Object.assign(new Error("File exceeds 500 MB limit"), { statusCode: 413 }));
+          }
+        });
+        req.on("aborted", () => fail(new Error("Upload aborted")));
+        req.on("error", fail);
+        out.on("error", fail);
+        out.on("finish", () => { if (!aborted) resolve(); });
+        req.pipe(out);
+      });
+
+      const ext = path.extname(fileName).toLowerCase();
+      return sendJson(res, 200, {
+        ok: true,
+        url: `/assets/${encodeURIComponent(fileName)}`,
+        name: rawName,
+        size: bytes,
+        mime: MIME[ext] || "application/octet-stream"
+      });
+    }
+
+    if (pathname.startsWith("/assets/") && (req.method === "GET" || req.method === "HEAD")) {
+      let reqName;
+      try {
+        reqName = decodeURIComponent(pathname.slice("/assets/".length));
+      } catch {
+        res.writeHead(400);
+        return res.end("Bad asset path");
+      }
+      const assetPath = safeResolveInside(REAL_ASSETS_DIR, reqName);
+      if (!assetPath) {
+        res.writeHead(404);
+        return res.end("Asset not found");
+      }
+      const ext = path.extname(assetPath).toLowerCase();
+      return serveFileWithRange(req, res, assetPath, MIME[ext] || "application/octet-stream");
+    }
+
+    if (pathname === "/api/netcam/start" && req.method === "POST") {
+      if (!requireLocalAdmin()) return;
+      const body = await readJson(req);
+      const id = String(body.id || "").trim();
+      if (!id) return sendJson(res, 400, { error: "Missing netcam source id" });
+      const status = netcams.start(id, body.url, body.fps || 25);
+      return sendJson(res, 200, { ok: true, status });
+    }
+
+    if (pathname === "/api/netcam/stop" && req.method === "POST") {
+      if (!requireLocalAdmin()) return;
+      const body = await readJson(req);
+      if (body.id) netcams.stop(String(body.id));
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (pathname === "/api/netcam/status" && req.method === "GET") {
+      if (!requireLocalAdmin()) return;
+      const id = url.searchParams.get("id") || "";
+      return sendJson(res, 200, { status: netcams.status(id) });
+    }
+
+    if (pathname === "/api/netcam/stream" && req.method === "GET") {
+      if (!requireLocalAdmin()) return;
+      const id = url.searchParams.get("id") || "";
+      const sess = netcams.get(id);
+      if (!sess) {
+        res.writeHead(404);
+        return res.end("Netcam not active");
+      }
+      return sess.attachClient(res);
+    }
+
+    if (pathname === "/api/replay/arm" && req.method === "POST") {
+      if (!requireLocalAdmin()) return;
+      const body = await readJson(req);
+      if (body.armed) replayBuf.arm(Number(body.durationSec || store.config.replaySec || 30));
+      else replayBuf.disarm();
+      const status = replayBuf.getStatus();
+      broadcastControl({ type: "replay", replay: status });
+      return sendJson(res, 200, { ok: true, replay: status });
+    }
+
+    if (pathname === "/api/replay/save" && req.method === "POST") {
+      if (!requireLocalAdmin()) return;
+      const saved = await replayBuf.saveClip(validateRecordingsDir(store.config.recordingsDir), {
+        encoder: store.config.encoder || "auto"
+      });
+      return sendJson(res, 200, { ok: true, ...saved });
+    }
+
+    if (pathname === "/api/recordings/open" && req.method === "POST") {
+      if (!requireLocalAdmin()) return;
+      const dir = validateRecordingsDir(store.config.recordingsDir);
+      fs.mkdirSync(dir, { recursive: true });
+      const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
+      const child = spawn(cmd, [dir], { detached: true, stdio: "ignore" });
+      child.on("error", () => {});
+      child.unref();
+      return sendJson(res, 200, { ok: true, dir });
+    }
+
+    if (pathname === "/api/recordings" && req.method === "GET") {
+      if (!requireLocalAdmin()) return;
+      const dir = validateRecordingsDir(store.config.recordingsDir);
+      let files = [];
+      try {
+        files = fs.readdirSync(dir)
+          .filter((f) => f.endsWith(".mp4") || f.endsWith(".mkv"))
+          .map((f) => {
+            const st = fs.statSync(path.join(dir, f));
+            return { name: f, sizeMB: +(st.size / (1024 * 1024)).toFixed(1), mtime: st.mtimeMs };
+          })
+          .sort((a, b) => b.mtime - a.mtime)
+          .slice(0, 20);
+      } catch { /* folder not created yet */ }
+      return sendJson(res, 200, { dir, files });
+    }
+
+    // --- Static Web Routes ---
+    let relPath = pathname === "/" ? "index.html"
+      : pathname === "/remote" ? "remote.html"
+      : pathname === "/mobile-cam" ? "mobile-cam.html"
+      : pathname === "/projector" ? "projector.html"
+      : (pathname === "/overlay" || pathname === "/overlay/bible") ? "overlay.html"
+      : pathname.replace(/^\/+/, "");
+    const filePath = safeResolveInside(WEB_DIR, relPath);
+    if (!filePath) {
+      res.writeHead(404);
+      return res.end("Not found");
+    }
+    const ext = path.extname(filePath);
+    res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream", "Cache-Control": "no-store" });
+    return pipeFileStream(req, res, filePath);
+  } catch (err) {
+    sendJson(res, err?.statusCode || 500, { error: err?.message || "Server error" });
+  }
+});
+
+// --- WebSockets: Control sync + Binary Media Ingest ---
+const wssControl = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 });
+const wssMedia = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
+
+function broadcastControl(msg) {
+  const payload = JSON.stringify(msg);
+  for (const client of wssControl.clients) {
+    if (client.readyState === 1) client.send(payload);
+  }
+}
+
+function broadcastControlConfig(cfg) {
+  const localPayload = JSON.stringify({ type: "config", config: cfg });
+  const remotePayload = JSON.stringify({ type: "config", config: sanitizeConfigForClient(cfg, false) });
+  for (const client of wssControl.clients) {
+    if (client.readyState === 1) {
+      client.send(client._isLocal ? localPayload : remotePayload);
+    }
+  }
+}
+
+wssControl.on("connection", (ws, req) => {
+  ws._isLocal = isLoopbackReq(req);
+  ws.send(JSON.stringify({
+    type: "init",
+    config: sanitizeConfigForClient(store.config, ws._isLocal),
+    state: liveState,
+    replay: replayBuf.getStatus()
+  }));
+  ws.on("message", (raw) => {
+    try {
+      const msg = JSON.parse(raw.toString("utf8"));
+      if (msg.type === "patch-state" && msg.patch && typeof msg.patch === "object" && !Array.isArray(msg.patch)) {
+        let changed = false;
+        for (const [k, v] of Object.entries(msg.patch)) {
+          if (PATCHABLE_STATE_KEYS.has(k)) {
+            liveState[k] = v;
+            changed = true;
+          }
+        }
+        if (changed) broadcastControl({ type: "state", state: liveState });
+      } else if (msg.type === "webrtc") {
+        const payload = JSON.stringify(msg);
+        for (const client of wssControl.clients) {
+          if (client !== ws && client.readyState === 1) client.send(payload);
+        }
+      } else if (msg.type === "countdown") {
+        if (msg.action === "start") liveState.countdownRunning = true;
+        if (msg.action === "pause") liveState.countdownRunning = false;
+        if (msg.action === "reset") {
+          liveState.countdownRunning = false;
+          liveState.countdownSeconds = Math.max(5, Math.min(7200, Number(msg.seconds || liveState.countdownSeconds || 300)));
+          liveState.countdownRemaining = liveState.countdownSeconds;
+        }
+        broadcastControl({ type: "state", state: liveState });
+      }
+    } catch { /* ignore malformed control messages */ }
+  });
+});
+
+wssMedia.on("connection", (ws) => {
+  // Enforce single active media producer so concurrent tabs never interleave containers
+  if (activeMediaSocket && activeMediaSocket !== ws && activeMediaSocket.readyState <= 1) {
+    try { activeMediaSocket.close(1000, "Superseded by newer studio session"); } catch { /* ignore */ }
+  }
+  activeMediaSocket = ws;
+  ws.on("close", () => {
+    if (activeMediaSocket === ws) activeMediaSocket = null;
+  });
+  ws.on("message", (data, isBinary) => {
+    if (!isBinary || activeMediaSocket !== ws) return;
+    if (runner.running) runner.write(data);
+    if (replayBuf.armed) replayBuf.push(data);
+  });
+});
+
+function attachUpgrade(srv) {
+  srv.on("upgrade", (req, socket, head) => {
+    try {
+      if (!isAllowedOrigin(req)) {
+        socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      const { pathname } = new URL(req.url || "/", `http://localhost:${PORT}`);
+      if (pathname === "/ws/control") {
+        wssControl.handleUpgrade(req, socket, head, (ws) => wssControl.emit("connection", ws, req));
+      } else if (pathname === "/ws/media") {
+        if (!isLoopbackReq(req)) {
+          socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+        wssMedia.handleUpgrade(req, socket, head, (ws) => wssMedia.emit("connection", ws, req));
+      } else {
+        socket.destroy();
+      }
+    } catch {
+      socket.destroy();
+    }
+  });
+}
+
+attachUpgrade(server);
+
+// Optional local HTTPS server for iPhone/Android Mobile Camera WebRTC over Church LAN Wi-Fi
+const tlsCreds = ensureLocalTlsCert(DATA_DIR);
+if (tlsCreds) {
+  try {
+    httpsServer = https.createServer(tlsCreds, (req, res) => server.emit("request", req, res));
+    attachUpgrade(httpsServer);
+    httpsServer.on("error", () => { httpsEnabled = false; });
+    httpsServer.listen(HTTPS_PORT, () => {
+      httpsEnabled = true;
+      console.log(`Mobile Cam HTTPS ready at https://${getLanIp()}:${HTTPS_PORT}/mobile-cam`);
+    });
+  } catch (err) {
+    httpsEnabled = false;
+    console.warn("HTTPS server failed to initialize:", err?.message || err);
+  }
+}
+
+server.listen(PORT, () => {
+  console.log(`B5 Stream running at http://localhost:${PORT}`);
+  const remotes = getLanAddresses();
+  if (remotes.length) console.log(`Volunteer Remote: ${remotes[0]}`);
+});
+
+// Graceful shutdown — ensures FFmpeg, Netcams, Replay exports, and caffeinate are never orphaned
+let shuttingDown = false;
+function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  clearInterval(countdownTimer);
+  runner.stop();
+  netcams.stopAll();
+  replayBuf.stopAll();
+  keepAwake(false);
+  try { wssControl.close(); } catch { /* ignore */ }
+  try { wssMedia.close(); } catch { /* ignore */ }
+  try { server.close(); } catch { /* ignore */ }
+  try { httpsServer?.close(); } catch { /* ignore */ }
+  setTimeout(() => process.exit(0), 600).unref();
+}
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

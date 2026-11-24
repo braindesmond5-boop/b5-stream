@@ -1,0 +1,1032 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>B5 Stream — Broadcast Studio</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="stylesheet" href="/studio.css" />
+</head>
+<body>
+  <div class="studio-shell" id="studioShell">
+    <!-- TOP HARDWARE RAIL -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <img src="/icon.svg" alt="B5 Stream" class="brand-mark" />
+          <span class="brand-wordmark">B5 Stream</span>
+        </div>
+
+        <span class="topbar-div"></span>
+
+        <div class="menu-wrap">
+          <button id="studioMenuBtn" class="tb-btn" aria-haspopup="true" aria-expanded="false">
+            <span>Studio</span>
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 6l4 4 4-4"/></svg>
+          </button>
+          <div id="studioMenu" class="dropdown-menu" role="menu">
+            <button class="menu-item" data-menu="add-scene" role="menuitem">
+              <span>New Scene</span><kbd>N</kbd>
+            </button>
+            <button class="menu-item" data-menu="undo" role="menuitem">
+              <span>Undo Scene Edit</span><kbd>⌘Z</kbd>
+            </button>
+            <button class="menu-item" data-menu="redo" role="menuitem">
+              <span>Redo Scene Edit</span><kbd>⇧⌘Z</kbd>
+            </button>
+            <div class="menu-sep"></div>
+            <button class="menu-item" data-menu="rescan" role="menuitem">
+              <span>Rescan Cameras &amp; Audio</span><kbd>R</kbd>
+            </button>
+            <button class="menu-item" data-menu="guides" role="menuitem">
+              <span id="menuGuidesLabel">Show Safe Area Guides</span><kbd>G</kbd>
+            </button>
+            <button class="menu-item" data-menu="projector" role="menuitem">
+              <span>Open 2nd-Monitor Projector</span>
+            </button>
+            <div class="menu-sep"></div>
+            <button class="menu-item" data-menu="dsp" role="menuitem">
+              <span>Audio DSP &amp; Filters</span><kbd>D</kbd>
+            </button>
+            <button class="menu-item" data-menu="channels" role="menuitem">
+              <span>Stream Keys &amp; Channels</span><kbd>,</kbd>
+            </button>
+            <button class="menu-item" data-menu="recordings" role="menuitem">
+              <span>Saved Recordings</span>
+            </button>
+            <div class="menu-sep"></div>
+            <button class="menu-item" data-menu="shortcuts" role="menuitem">
+              <span>Keyboard Shortcuts</span><kbd>?</kbd>
+            </button>
+          </div>
+        </div>
+
+        <button id="topDspBtn" class="tb-btn" title="Audio DSP &amp; Filters (D)">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 14V6M10 16V4M16 12V7M2.5 11h3M8.5 8h3M14.5 10h3"/></svg>
+          <span>Audio FX</span>
+        </button>
+
+        <button id="drawModeBtn" class="tb-btn" title="PRISM Live Drawing / On-Screen Pen (W)" aria-pressed="false">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13.5 3.5l3 3L6.5 16.5H3.5v-3l10-10z"/></svg>
+          <span>Draw</span>
+        </button>
+      </div>
+
+      <!-- CENTER BROADCAST TELEMETRY -->
+      <div class="topbar-center">
+        <div class="telemetry-unit" id="telemetryUnit">
+          <span id="liveBadge" class="tally-pill"><span class="tally-dot"></span>Standby</span>
+          <span id="recBadge" class="tally-pill rec" hidden><span class="tally-dot"></span>Rec</span>
+          <span id="timerText" class="timecode">00:00:00</span>
+          <span class="telemetry-sep"></span>
+          <span id="signalStats" class="signal-specs">720p · 30fps</span>
+        </div>
+      </div>
+
+      <!-- RIGHT MODE & OUTPUT TRIGGERS -->
+      <div class="topbar-right">
+        <button id="channelsPillBtn" class="channels-pill" title="Configure RTMP Stream Keys &amp; Destinations">
+          <span id="channelsDot" class="signal-dot"></span>
+          <span id="channelsPillLabel">Add Stream Key</span>
+        </button>
+
+        <button id="studioModeBtn" class="tb-btn mode-toggle" title="Toggle Preview / Program Studio Mode (S)" aria-pressed="false">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="2" y="4" width="7" height="12" rx="1.2"/>
+            <rect x="11" y="4" width="7" height="12" rx="1.2"/>
+          </svg>
+          <span>Studio Mode</span>
+        </button>
+
+        <button id="settingsBtn" class="tb-btn icon-only bordered" title="Output &amp; Settings (,)" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- FULL-WIDTH MONITOR STAGE (ZERO DEAD SPACE + CRISP RETINA HEADERS & EMPTY STATES) -->
+    <main class="monitor-stage" id="monitorStage">
+      <div class="monitors-row" id="monitorsRow">
+        <!-- PREVIEW MONITOR (Visible in Studio Mode) -->
+        <div class="monitor-slot pvw-slot" id="pvwSlot" hidden>
+          <div class="monitor-unit pvw-unit" id="pvwUnit">
+            <div class="monitor-bar pvw-bar">
+              <div class="mb-left">
+                <span class="mb-dot pvw"></span>
+                <span class="mb-role">Preview</span>
+                <span id="hudPvw" class="mb-scene">Scene 1</span>
+              </div>
+              <span class="mb-meta">Edit Stage</span>
+            </div>
+            <div class="monitor-frame pvw-frame" id="pvwFrame">
+              <canvas id="previewCanvas" width="1920" height="1080"></canvas>
+              <div id="pvwBrowserLayer" class="browser-overlay-layer" aria-hidden="true"></div>
+              <div id="pvwEmptyState" class="monitor-empty-state" hidden>
+                <div class="mes-title" id="pvwEmptyTitle">Scene 1</div>
+                <div class="mes-sub" id="pvwEmptySub">Add a camera, display, or media file to begin</div>
+                <div class="mes-actions">
+                  <button class="hw-btn xs" data-stage-add="camera">+ Camera</button>
+                  <button class="hw-btn xs" data-stage-add="screen">+ Display</button>
+                  <button class="hw-btn xs" data-stage-add="netcam">+ IP / PTZ</button>
+                </div>
+              </div>
+              <div class="safe-guides" aria-hidden="true">
+                <div class="guide-action"></div>
+                <div class="guide-title"></div>
+                <div class="guide-cross"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PROGRAM MONITOR -->
+        <div class="monitor-slot pgm-slot">
+          <div class="monitor-unit pgm-unit" id="pgmUnit">
+            <div class="monitor-bar pgm-bar">
+              <div class="mb-left">
+                <span class="mb-dot pgm"></span>
+                <span id="hudPgmRole" class="mb-role">Program</span>
+                <span id="hudPgm" class="mb-scene">Scene 1</span>
+              </div>
+              <div class="mb-right">
+                <span id="hudFtb" class="hud-tag ftb" hidden>FTB Active</span>
+                <span id="pgmSpecTag" class="mb-meta">16:9 · 30fps</span>
+              </div>
+            </div>
+            <div class="monitor-frame pgm-frame" id="pgmFrame">
+              <canvas id="programCanvas" width="1920" height="1080"></canvas>
+              <div id="pgmBrowserLayer" class="browser-overlay-layer" aria-hidden="true"></div>
+              <div id="pgmEmptyState" class="monitor-empty-state" hidden>
+                <div class="mes-title" id="pgmEmptyTitle">Scene 1</div>
+                <div class="mes-sub" id="pgmEmptySub">Add a camera, display, or media file to begin</div>
+                <div class="mes-actions">
+                  <button class="hw-btn xs" data-stage-add="camera">+ Camera</button>
+                  <button class="hw-btn xs" data-stage-add="screen">+ Display</button>
+                  <button class="hw-btn xs" data-stage-add="netcam">+ IP / PTZ</button>
+                </div>
+              </div>
+              <div class="safe-guides" aria-hidden="true">
+                <div class="guide-action"></div>
+                <div class="guide-title"></div>
+                <div class="guide-cross"></div>
+              </div>
+
+              <!-- Contextual Countdown Bar (shown ONLY when active PGM scene has a visible Countdown source) -->
+              <div id="countdownHud" class="countdown-hud" hidden>
+                <span class="cd-label">Timer</span>
+                <span id="cdReadout" class="cd-time">05:00</span>
+                <div class="cd-actions">
+                  <button id="cdToggleBtn" class="cd-btn primary">Start</button>
+                  <button id="cd5Btn" class="cd-btn">5m</button>
+                  <button id="cd10Btn" class="cd-btn">10m</button>
+                  <button id="cd15Btn" class="cd-btn">15m</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SLEEK HORIZONTAL STUDIO SWITCHER BAR (Visible in Studio Mode — zero width stolen from monitors!) -->
+      <div class="switcher-bar" id="transitionRack" hidden>
+        <div class="sb-group">
+          <button id="cutBtn" class="hw-btn xs sb-cut" title="Hard Cut Preview to Program">Cut</button>
+          <button id="autoBtn" class="hw-btn xs primary sb-auto" title="Transition Preview to Program (Space)">Transition →</button>
+        </div>
+        <div class="sb-sep"></div>
+        <div class="sb-group">
+          <span class="sb-label">Effect</span>
+          <select id="studioTransSelect" class="hw-select xs">
+            <option value="fade">Dissolve</option>
+            <option value="cut">Cut</option>
+            <option value="fade-black">Dip Black</option>
+            <option value="slide-left">Slide Left</option>
+            <option value="slide-right">Slide Right</option>
+            <option value="swipe-left">Swipe</option>
+            <option value="zoom">Zoom</option>
+          </select>
+          <span class="sb-label">Duration</span>
+          <select id="transMsSelect" class="hw-select xs">
+            <option value="200">200 ms</option>
+            <option value="350" selected>350 ms</option>
+            <option value="600">600 ms</option>
+            <option value="1000">1000 ms</option>
+          </select>
+        </div>
+        <div class="sb-sep"></div>
+        <div class="sb-group">
+          <button id="guidesQuickBtn" class="hw-btn xs ghost" title="Toggle Safe Area Guides (G)">Guides</button>
+          <span class="sb-hint">Space to Transition</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- DRAGGABLE CONSOLE SPLITTER -->
+    <div id="consoleSplitter" class="console-splitter" title="Drag to resize console height (double-click to auto-fit)" aria-hidden="true"></div>
+
+    <!-- 4-COLUMN PRO BROADCAST CONSOLE -->
+    <section class="console-desk">
+      <!-- COLUMN 1: SCENES -->
+      <div class="console-module mod-scenes">
+        <div class="mod-header">
+          <div class="mod-title-group">
+            <span class="mod-title">Scenes</span>
+            <span id="sceneCountBadge" class="mod-meta">1</span>
+          </div>
+          <div class="mod-actions">
+            <button id="addSceneBtn" class="icon-tool" title="Add Scene (N)" aria-label="Add Scene">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
+            </button>
+          </div>
+        </div>
+        <div id="sceneList" class="scene-list"></div>
+        <div class="mod-footer-bar icon-bar">
+          <button id="sceneRenameBtn" class="icon-tool" title="Rename selected scene" aria-label="Rename Scene">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M11.5 2.5l2 2L5 13H3v-2l8.5-8.5z"/></svg>
+          </button>
+          <button id="sceneDupBtn" class="icon-tool" title="Duplicate selected scene" aria-label="Duplicate Scene">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="5" width="8" height="8" rx="1.2"/><path d="M3 11V3.8A.8.8 0 0 1 3.8 3H11"/></svg>
+          </button>
+          <div class="bar-spacer"></div>
+          <button id="sceneDelBtn" class="icon-tool danger" title="Remove selected scene" aria-label="Remove Scene">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- COLUMN 2: PER-SCENE SOURCES (DENSE LAYER STACK + FULL OBS & CHURCH LIBRARY) -->
+      <div class="console-module mod-sources">
+        <div class="mod-header">
+          <div class="mod-title-group">
+            <span class="mod-title">Sources</span>
+            <span id="sourcesSceneTag" class="scene-scope-tag">Scene 1</span>
+          </div>
+          <div class="mod-actions">
+            <button id="rescanBtn" class="icon-tool" title="Rescan Hardware Devices (R)" aria-label="Rescan">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M13 8a5 5 0 1 1-1.3-3.4M13 3v2.5h-2.5"/></svg>
+            </button>
+            <button id="addSourceBtn" class="hw-btn xs" title="Add Source to Scene (A)">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
+              Add Source
+            </button>
+          </div>
+        </div>
+        <div id="sourcesList" class="sources-list"></div>
+        <div class="mod-footer-bar icon-bar">
+          <button id="srcUpBtn" class="icon-tool" title="Move layer up (closer to front)" disabled>
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M8 12V4M4.5 7.5L8 4l3.5 3.5"/></svg>
+          </button>
+          <button id="srcDownBtn" class="icon-tool" title="Move layer down (closer to back)" disabled>
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M8 4v8M4.5 8.5L8 12l3.5-3.5"/></svg>
+          </button>
+          <button id="srcFitBtn" class="icon-tool" title="Fit selected source to screen" disabled>
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2.5 6V3.5a1 1 0 0 1 1-1H6M10 2.5h2.5a1 1 0 0 1 1 1V6M13.5 10v2.5a1 1 0 0 1-1 1H10M6 13.5H3.5a1 1 0 0 1-1-1V10"/></svg>
+          </button>
+          <span id="srcFooterTarget" class="foot-selection-label"></span>
+          <div class="bar-spacer"></div>
+          <button id="srcPropsBtn" class="icon-tool" title="Source Properties &amp; Transform" disabled>
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.6M8 12.2v1.6M2.2 8h1.6M12.2 8h1.6M3.9 3.9l1.1 1.1M11 11l1.1 1.1M12.1 3.9L11 5M5 11l-1.1 1.1"/></svg>
+          </button>
+          <button id="srcDelBtn" class="icon-tool danger" title="Remove selected source" disabled>
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- COLUMN 3: OBS / PRISM-STYLE HORIZONTAL STEREO AUDIO MIXER -->
+      <div class="console-module mod-mixer">
+        <div class="mod-header">
+          <div class="mod-title-group">
+            <span class="mod-title">Audio Mixer</span>
+            <span class="mod-meta">dBFS</span>
+          </div>
+          <button id="openDspBtn" class="hw-btn xs ghost" title="Audio DSP Filters: EQ, Gate, Compressor, Sync Delay, Auto-Duck (D)">Filters</button>
+        </div>
+        <div class="hmixer-list">
+          <div class="h-track" data-ch="mic">
+            <div class="ht-top">
+              <div class="ht-title-wrap">
+                <span id="micSignalDot" class="signal-dot" title="Microphone status"></span>
+                <span class="ht-name" id="micTrackLabel">Mic / Aux</span>
+              </div>
+              <div class="ht-right">
+                <span class="ht-db" id="micDb">0.0 dB</span>
+                <button class="hmon-btn" data-mon-ch="mic" title="Monitor Mic in Headphones (Off / Monitor+Output)" aria-label="Monitor Mic">
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 9.5V8a5.5 5.5 0 0 1 11 0v1.5"/><rect x="2" y="9" width="2.5" height="4.5" rx="1"/><rect x="11.5" y="9" width="2.5" height="4.5" rx="1"/></svg>
+                </button>
+                <button class="dsp-dot-btn" data-dsp-ch="mic" title="Mic DSP Filters (EQ / Gate / Comp / Sync)">FX</button>
+                <button id="micMuteBtn" class="hmute-btn" title="Mute Mic (M)" aria-label="Mute Mic">
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 6.2h2.5L8.5 3v10L5 9.8H2.5zM11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.8a6 6 0 0 1 0 8.4"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="hled-meter" id="micMeter" aria-label="Mic level meter"></div>
+            <input id="micFader" class="h-fader" type="range" min="0" max="1.5" step="0.01" value="1" title="Mic Gain (double-click to reset to 0 dB)" />
+          </div>
+
+          <div class="h-track" data-ch="screen">
+            <div class="ht-top">
+              <span class="ht-name">Screen Audio</span>
+              <div class="ht-right">
+                <span class="ht-db" id="screenDb">0.0 dB</span>
+                <button class="hmon-btn" data-mon-ch="screen" title="Monitor Screen Audio in Headphones" aria-label="Monitor Screen">
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 9.5V8a5.5 5.5 0 0 1 11 0v1.5"/><rect x="2" y="9" width="2.5" height="4.5" rx="1"/><rect x="11.5" y="9" width="2.5" height="4.5" rx="1"/></svg>
+                </button>
+                <button class="dsp-dot-btn" data-dsp-ch="screen" title="Screen Audio DSP &amp; Auto-Duck">FX</button>
+                <button id="screenMuteBtn" class="hmute-btn" title="Mute Screen Audio" aria-label="Mute Screen">
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 6.2h2.5L8.5 3v10L5 9.8H2.5zM11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.8a6 6 0 0 1 0 8.4"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="hled-meter" id="screenMeter" aria-label="Screen audio level meter"></div>
+            <input id="screenFader" class="h-fader" type="range" min="0" max="1.5" step="0.01" value="1" title="Screen Audio Gain (double-click to reset)" />
+          </div>
+
+          <div class="h-track" data-ch="media">
+            <div class="ht-top">
+              <span class="ht-name">Media</span>
+              <div class="ht-right">
+                <span class="ht-db" id="mediaDb">0.0 dB</span>
+                <button class="hmon-btn" data-mon-ch="media" title="Monitor Media Audio in Headphones" aria-label="Monitor Media">
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 9.5V8a5.5 5.5 0 0 1 11 0v1.5"/><rect x="2" y="9" width="2.5" height="4.5" rx="1"/><rect x="11.5" y="9" width="2.5" height="4.5" rx="1"/></svg>
+                </button>
+                <button class="dsp-dot-btn" data-dsp-ch="media" title="Media Audio DSP &amp; Auto-Duck">FX</button>
+                <button id="mediaMuteBtn" class="hmute-btn" title="Mute Media Audio" aria-label="Mute Media">
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 6.2h2.5L8.5 3v10L5 9.8H2.5zM11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.8a6 6 0 0 1 0 8.4"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="hled-meter" id="mediaMeter" aria-label="Media level meter"></div>
+            <input id="mediaFader" class="h-fader" type="range" min="0" max="1.5" step="0.01" value="1" title="Media Gain (double-click to reset)" />
+          </div>
+
+          <div class="h-track is-master" data-ch="master">
+            <div class="ht-top">
+              <div class="ht-title-wrap">
+                <span class="ht-name">Master Out</span>
+                <span class="lim-tag" title="Master -1.5 dB Broadcast Limiter active">LIM</span>
+              </div>
+              <div class="ht-right">
+                <span class="ht-db" id="masterDb">0.0 dB</span>
+                <button id="masterMonBtn" class="hmon-btn" data-mon-ch="master" title="Listen to Exact Master Broadcast Mix (Use Headphones)" aria-label="Monitor Master Output">
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 9.5V8a5.5 5.5 0 0 1 11 0v1.5"/><rect x="2" y="9" width="2.5" height="4.5" rx="1"/><rect x="11.5" y="9" width="2.5" height="4.5" rx="1"/></svg>
+                </button>
+                <button id="masterMuteBtn" class="hmute-btn" title="Mute Master Output" aria-label="Mute Master">
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 6.2h2.5L8.5 3v10L5 9.8H2.5zM11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.8a6 6 0 0 1 0 8.4"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="hled-meter" id="masterMeter" aria-label="Master level meter"></div>
+            <input id="masterFader" class="h-fader" type="range" min="0" max="1.5" step="0.01" value="1" title="Master Output Gain (double-click to reset)" />
+          </div>
+        </div>
+      </div>
+
+      <!-- COLUMN 4: OUTPUT / TRANSPORT -->
+      <div class="console-module mod-transport">
+        <div class="mod-header">
+          <span class="mod-title">Output</span>
+          <span id="engineDot" class="conn-chip"><span class="signal-dot on"></span>Ready</span>
+        </div>
+        <div class="transport-body">
+          <button id="goLiveBtn" class="transport-btn live-trigger">
+            <span class="t-dot"></span>
+            <span id="goLiveLabel">Go Live</span>
+          </button>
+
+          <div class="transport-row">
+            <button id="recordBtn" class="transport-btn rec-trigger">
+              <span class="t-dot"></span>
+              <span id="recordLabel">Record</span>
+            </button>
+            <button id="ftbBtn" class="transport-btn ftb-trigger" title="Fade to Black (F)">
+              <span>FTB</span>
+            </button>
+          </div>
+
+          <div class="transport-row">
+            <button id="replayArmBtn" class="transport-btn replay-trigger" title="Arm Rolling 30s Replay Buffer">
+              <span id="replayArmLabel">Replay 30s</span>
+            </button>
+            <button id="replaySaveBtn" class="transport-btn replay-save" title="Save Last 30s Highlight Clip" disabled>
+              <span>Save Clip</span>
+            </button>
+          </div>
+
+          <div id="singleTransGroup" class="output-trans-row">
+            <span class="output-trans-label">Transition</span>
+            <select id="singleTransSelect" class="hw-select xs">
+              <option value="fade">Dissolve</option>
+              <option value="cut">Cut</option>
+              <option value="fade-black">Dip Black</option>
+              <option value="slide-left">Slide Left</option>
+              <option value="slide-right">Slide Right</option>
+              <option value="swipe-left">Swipe</option>
+              <option value="zoom">Zoom</option>
+            </select>
+          </div>
+
+          <div class="output-status-card">
+            <div class="osc-row">
+              <span class="osc-k">Destination</span>
+              <span id="transportTarget" class="osc-v">No RTMP key</span>
+            </div>
+            <div class="osc-row">
+              <span class="osc-k">Encoder</span>
+              <span id="encoderLog" class="osc-v">VideoToolbox H.264</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- PRO OBS-CLASS SETTINGS WINDOW (8-SECTION SIDEBAR + LIVE VIDEO/AUDIO DEVICES) -->
+  <div id="drawerBackdrop" class="drawer-backdrop settings-modal-wrap" hidden>
+    <div class="settings-window" role="dialog" aria-modal="true" aria-label="Studio Settings">
+      <div class="sw-header">
+        <div class="sw-title-wrap">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <h3>Studio Settings</h3>
+        </div>
+        <button id="closeDrawerBtn" class="modal-close-btn" aria-label="Close Settings" title="Close (Esc)">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+
+      <div class="sw-body">
+        <nav class="sw-sidebar" role="tablist" aria-orientation="vertical">
+          <button class="sw-nav-item d-tab" data-dtab="general" role="tab">General</button>
+          <button class="sw-nav-item d-tab active" data-dtab="channels" role="tab">Stream</button>
+          <button class="sw-nav-item d-tab" data-dtab="output" role="tab">Output</button>
+          <button class="sw-nav-item d-tab" data-dtab="video" role="tab">Video</button>
+          <button class="sw-nav-item d-tab" data-dtab="audio" role="tab">Audio</button>
+          <button class="sw-nav-item d-tab" data-dtab="hotkeys" role="tab">Hotkeys</button>
+          <button class="sw-nav-item d-tab" data-dtab="advanced" role="tab">Advanced</button>
+          <button class="sw-nav-item d-tab" data-dtab="recordings" role="tab">Recordings</button>
+        </nav>
+
+        <div class="sw-content">
+          <!-- TAB 1: GENERAL, PERMISSIONS & SCENE COLLECTIONS -->
+          <div id="dtab-general" class="d-pane">
+            <div class="sw-section-title">Studio &amp; Broadcast Safety</div>
+            <div class="form-group">
+              <label for="studioNameInput">Studio / Church Name</label>
+              <input id="studioNameInput" class="hw-input" placeholder="e.g. Grace Sanctuary Live" />
+            </div>
+
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Pre-Flight Confirmation Before Going Live / Stopping</div>
+                <div class="toggle-sub">Shows a safety checklist before starting or ending a live broadcast.</div>
+              </div>
+              <input id="confirmLiveCheck" type="checkbox" class="hw-switch" checked />
+            </label>
+
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Keep Computer Awake While Live or Recording</div>
+                <div class="toggle-sub">Prevents macOS / Windows display sleep during long services.</div>
+              </div>
+              <input id="keepAwakeCheck" type="checkbox" class="hw-switch" checked />
+            </label>
+
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Launch in Studio Mode (Preview / Program)</div>
+                <div class="toggle-sub">Start with side-by-side Preview and Program monitors enabled.</div>
+              </div>
+              <input id="studioModeDefaultCheck" type="checkbox" class="hw-switch" />
+            </label>
+
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Show Broadcast Safe Area Guides</div>
+                <div class="toggle-sub">Displays 90% Action Safe &amp; 80% Title Safe overlays on monitors.</div>
+              </div>
+              <input id="settingsGuidesCheck" type="checkbox" class="hw-switch" />
+            </label>
+
+            <div class="field-row" style="margin-top:6px">
+              <div class="sw-section-title" style="margin:0">System Permissions &amp; Hardware Readiness</div>
+              <button id="settingsRescanAllBtn" class="hw-btn xs" type="button">Rescan All Hardware</button>
+            </div>
+            <div id="settingsPermissionsCard" class="spec-card"></div>
+
+            <div class="sw-section-title" style="margin-top:6px">Scene Collections &amp; Backup</div>
+            <div class="dsp-card">
+              <div class="field-hint">Export all scenes, source layouts, and text titles as a portable <code>.b5scene.json</code> file to back up or share across church computers.</div>
+              <div class="form-inline" style="flex-wrap:wrap">
+                <button id="exportScenesBtn" class="hw-btn sm" type="button">Export Scene Collection…</button>
+                <button id="importScenesBtn" class="hw-btn sm" type="button">Import Scene Collection…</button>
+                <button id="resetScenesBtn" class="hw-btn sm danger-ghost" type="button">Reset to 1 Clean Scene</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: STREAM CHANNELS & KEYS -->
+          <div id="dtab-channels" class="d-pane active">
+            <div class="sw-section-title">RTMP Channels &amp; Multistreaming</div>
+            <div class="drawer-intro">
+              Connect YouTube, Facebook, Twitch, Kick, or any custom RTMP server using your platform's <strong>Server URL</strong> and <strong>Stream Key</strong>. Enable multiple channels to multistream simultaneously without plugins.
+            </div>
+            <div id="destList" class="dest-list"></div>
+            <div class="add-channel-bar">
+              <span class="field-hint">Add platform preset:</span>
+              <div class="preset-chips">
+                <button class="chip-btn" data-add-preset="youtube">+ YouTube</button>
+                <button class="chip-btn" data-add-preset="facebook">+ Facebook</button>
+                <button class="chip-btn" data-add-preset="twitch">+ Twitch</button>
+                <button class="chip-btn" data-add-preset="kick">+ Kick</button>
+                <button class="chip-btn" data-add-preset="custom">+ Custom RTMP</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: OUTPUT (ENCODER, BITRATE, RECORDING, REPLAY BUFFER) -->
+          <div id="dtab-output" class="d-pane">
+            <div class="sw-section-title">Streaming Encoder</div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="encoderSelect">Video Encoder</label>
+                <select id="encoderSelect" class="hw-select">
+                  <option value="auto">Auto (Hardware Recommended)</option>
+                  <option value="videotoolbox">Apple VideoToolbox H.264 (GPU)</option>
+                  <option value="libx264">Software x264 Ultrafast (CPU)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="keyframeSelect">Keyframe Interval</label>
+                <select id="keyframeSelect" class="hw-select">
+                  <option value="1">1 sec (Ultra Low Latency)</option>
+                  <option value="2" selected>2 sec (YouTube / Facebook Standard)</option>
+                  <option value="4">4 sec (Low Bandwidth)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <div class="field-row">
+                <label for="bitrateRange">Video Bitrate</label>
+                <span id="bitrateVal" class="mono-val">2500 kbps</span>
+              </div>
+              <input id="bitrateRange" type="range" min="1000" max="10000" step="250" value="2500" class="h-slider" />
+              <div class="preset-chips" style="margin-top:4px">
+                <button class="chip-btn" type="button" data-br-preset="1800">Low Net · 1800k</button>
+                <button class="chip-btn" type="button" data-br-preset="3000">Church 720p · 3000k</button>
+                <button class="chip-btn" type="button" data-br-preset="5500">Full HD · 5500k</button>
+                <button class="chip-btn" type="button" data-br-preset="8000">High · 8000k</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="audioBitrateSelect">Audio Bitrate (AAC)</label>
+              <select id="audioBitrateSelect" class="hw-select">
+                <option value="96">96 kbps (Voice / Low Bandwidth)</option>
+                <option value="128" selected>128 kbps (Standard Broadcast)</option>
+                <option value="192">192 kbps (Music &amp; Worship Recommended)</option>
+                <option value="256">256 kbps (High Fidelity)</option>
+                <option value="320">320 kbps (Studio Mastering)</option>
+              </select>
+            </div>
+
+            <div class="sw-section-title" style="margin-top:4px">Local Recording &amp; Replay Buffer</div>
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Simultaneous Local Recording</div>
+                <div class="toggle-sub">Automatically save a local backup whenever you Go Live.</div>
+              </div>
+              <input id="recordLocalCheck" type="checkbox" class="hw-switch" />
+            </label>
+
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="recFormatSelect">Recording Format</label>
+                <select id="recFormatSelect" class="hw-select">
+                  <option value="mp4">Fragmented MP4 (.mp4 — Ready to Upload)</option>
+                  <option value="mkv">Matroska (.mkv — OBS Crash-Proof)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="replayDurationSelect">Replay Buffer Length</label>
+                <select id="replayDurationSelect" class="hw-select">
+                  <option value="15">15 seconds</option>
+                  <option value="30" selected>30 seconds (Recommended)</option>
+                  <option value="60">60 seconds</option>
+                  <option value="90">90 seconds</option>
+                  <option value="120">120 seconds</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="recPrefixInput">Recording Filename Prefix</label>
+                <input id="recPrefixInput" class="hw-input" placeholder="B5-Stream" />
+              </div>
+              <div class="form-group">
+                <label for="recDirInput">Recordings Folder</label>
+                <input id="recDirInput" class="hw-input" placeholder="/Users/.../Movies/B5 Stream" />
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: VIDEO (CONNECTED CAMERAS & ACTIVE VIDEO SOURCES + CANVAS/FPS) -->
+          <div id="dtab-video" class="d-pane">
+            <div class="field-row">
+              <div class="sw-section-title" style="margin:0">Connected Video Devices</div>
+              <button id="settingsRescanVideoBtn" class="hw-btn xs" type="button">Rescan Cameras</button>
+            </div>
+            <div id="settingsVideoDevicesList" class="sw-device-list"></div>
+
+            <div class="sw-section-title" style="margin-top:4px">Active Video Sources Across Scenes</div>
+            <div id="settingsVideoSourcesList" class="sw-device-list"></div>
+
+            <div class="sw-section-title" style="margin-top:6px">Canvas &amp; Output Video</div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="orientationSelect">Canvas Orientation</label>
+                <select id="orientationSelect" class="hw-select">
+                  <option value="landscape">16:9 Landscape (YouTube / Facebook / Church)</option>
+                  <option value="portrait">9:16 Vertical (TikTok / Shorts / Reels)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="resSelect">Output Resolution</label>
+                <select id="resSelect" class="hw-select">
+                  <option value="480p">480p (854 × 480 · Low Bandwidth)</option>
+                  <option value="720p" selected>720p (1280 × 720 · Recommended)</option>
+                  <option value="1080p">1080p (1920 × 1080 · Full HD)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="fpsSelect">Frame Rate (FPS)</label>
+                <select id="fpsSelect" class="hw-select">
+                  <option value="24">24 fps (Cinematic)</option>
+                  <option value="25">25 fps (PAL · Anti-Flicker 50Hz Lights)</option>
+                  <option value="30" selected>30 fps (Standard Broadcast)</option>
+                  <option value="60">60 fps (High Motion / Sports)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="qualitySelect">Downscale Filter</label>
+                <select id="qualitySelect" class="hw-select">
+                  <option value="high" selected>High Quality (Sharpest)</option>
+                  <option value="medium">Balanced (Lower CPU)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="spec-card">
+              <div class="spec-row"><span>Active Video Pipeline</span><span id="encoderName" class="mono-val">Apple VideoToolbox H.264</span></div>
+              <div class="spec-row"><span>Color Space</span><span class="mono-val">Rec.709 / YUV420p (Broadcast Standard)</span></div>
+            </div>
+          </div>
+
+          <!-- TAB 5: AUDIO (OBS GLOBAL AUDIO DEVICES, CONNECTED MICS + LIVE METER, DSP) -->
+          <div id="dtab-audio" class="d-pane">
+            <div class="field-row">
+              <div class="sw-section-title" style="margin:0">Global Audio Devices (OBS Style)</div>
+              <div class="form-inline">
+                <button id="settingsOpenMicPrefsBtn" class="hw-btn xs" type="button" hidden>Open Mic Privacy</button>
+                <button id="settingsRescanAudioBtn" class="hw-btn xs" type="button">Rescan Audio</button>
+              </div>
+            </div>
+
+            <div class="dsp-card">
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="globalMic1Select">Mic / Auxiliary Audio 1</label>
+                  <select id="globalMic1Select" class="hw-select"></select>
+                </div>
+                <div class="form-group">
+                  <label for="globalMic2Select">Mic / Auxiliary Audio 2</label>
+                  <select id="globalMic2Select" class="hw-select"></select>
+                </div>
+              </div>
+
+              <div class="sw-live-meter-wrap">
+                <div class="dsp-card-head">
+                  <span class="field-hint" style="margin:0">Live Mic / Aux Input Level</span>
+                  <span id="settingsMicMeterDb" class="mono-val">-∞ dB</span>
+                </div>
+                <div class="dp-meter-track">
+                  <div id="settingsMicMeterFill" class="dp-meter-fill"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="sw-section-title" style="margin-top:4px">Connected Audio Devices &amp; Active Sources</div>
+            <div id="settingsAudioDevicesList" class="sw-device-list"></div>
+
+            <div class="sw-section-title" style="margin-top:6px">General Audio Engine</div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="sampleRateSelect">Sample Rate</label>
+                <select id="sampleRateSelect" class="hw-select">
+                  <option value="44100" selected>44.1 kHz (Standard)</option>
+                  <option value="48000">48 kHz (Broadcast / Video Pro)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="audioChSelect">Output Channels</label>
+                <select id="audioChSelect" class="hw-select">
+                  <option value="2" selected>Stereo (2.0)</option>
+                  <option value="1">Mono (1.0 — Centered Speech)</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Master Brickwall Limiter (-1.5 dBFS)</div>
+                <div class="toggle-sub">Prevents loud preaching, singing, or applause from clipping the livestream.</div>
+              </div>
+              <input id="masterLimiterCheck" type="checkbox" class="hw-switch" checked />
+            </label>
+
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Listen to Master Broadcast Mix (Hear Stream Output)</div>
+                <div class="toggle-sub">Routes the exact final mixed audio (post-EQ, Gate, Compressor &amp; Limiter) to your headphones for live tuning.</div>
+              </div>
+              <input id="settingsMasterMonitorCheck" type="checkbox" class="hw-switch" />
+            </label>
+
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="settingsMicMonitorMode">Mic / Aux Monitoring Mode</label>
+                <select id="settingsMicMonitorMode" class="hw-select">
+                  <option value="off">Monitor Off (Stream Only)</option>
+                  <option value="monitor-only">Monitor Only (Mute Output)</option>
+                  <option value="monitor-and-output">Monitor and Output</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="settingsMediaMonitorMode">Media / Music Monitoring Mode</label>
+                <select id="settingsMediaMonitorMode" class="hw-select">
+                  <option value="off">Monitor Off (Stream Only)</option>
+                  <option value="monitor-only">Monitor Only (Mute Output)</option>
+                  <option value="monitor-and-output">Monitor and Output</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="sw-section-title" style="margin-top:4px">Per-Channel DSP Filter Racks</div>
+            <div class="dsp-card">
+              <div class="field-hint">Configure 3-Band EQ, Noise Gate, Compressor, Lip-Sync Offset (ms), Headphone Monitor, and Auto-Ducking per channel:</div>
+              <div class="form-inline" style="flex-wrap:wrap">
+                <button class="hw-btn sm" type="button" data-jump-dsp="mic">Mic / Aux Filters…</button>
+                <button class="hw-btn sm" type="button" data-jump-dsp="screen">Screen Audio Filters…</button>
+                <button class="hw-btn sm" type="button" data-jump-dsp="media">Media Audio Filters…</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 6: CUSTOMIZABLE HOTKEYS -->
+          <div id="dtab-hotkeys" class="d-pane">
+            <div class="field-row">
+              <div class="sw-section-title" style="margin:0">Customizable Hotkeys</div>
+              <button id="resetHotkeysBtn" class="hw-btn xs" type="button">Reset Defaults</button>
+            </div>
+            <div class="field-hint">Click any shortcut key below and press a new key to rebind it instantly.</div>
+            <div id="hotkeysEditorList" class="hotkeys-editor-list"></div>
+          </div>
+
+          <!-- TAB 7: ADVANCED (NETWORK, COMPANION URLS & ENGINE TELEMETRY) -->
+          <div id="dtab-advanced" class="d-pane">
+            <div class="sw-section-title">Network &amp; Companion Devices</div>
+            <div id="settingsNetworkCard" class="sw-device-list"></div>
+
+            <div class="sw-section-title" style="margin-top:6px">Audio &amp; Video Engine Diagnostics</div>
+            <div id="settingsEngineDiagCard" class="spec-card"></div>
+          </div>
+
+          <!-- TAB 8: RECORDINGS -->
+          <div id="dtab-recordings" class="d-pane">
+            <div class="field-row">
+              <div class="sw-section-title" style="margin:0">Saved Recordings</div>
+              <div class="form-inline">
+                <button id="openRecsFolderBtn" class="hw-btn xs" type="button">Open in Finder</button>
+                <button id="refreshRecsBtn" class="hw-btn xs" type="button">Refresh</button>
+              </div>
+            </div>
+            <div id="recsDirText" class="path-box"></div>
+            <div id="recsList" class="recs-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="drawerFooter" class="sw-footer">
+        <span id="dirtyHint" class="dirty-hint">All changes saved</span>
+        <div class="form-inline">
+          <button id="closeSettingsFooterBtn" class="hw-btn sm" type="button">Close</button>
+          <button id="saveSettingsBtn" class="hw-btn sm primary" type="button">Apply &amp; Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <input id="importScenesFileInput" type="file" accept=".json,.b5scene.json" hidden />
+
+  <!-- PRISM / OBS-STYLE ADD SOURCE CATALOG DIALOG -->
+  <div id="addSourceBackdrop" class="modal-backdrop" hidden>
+    <div class="hw-modal xxl" role="dialog" aria-modal="true" aria-labelledby="addSourceCatalogTitle">
+      <div class="modal-header">
+        <div class="modal-header-left">
+          <h3 id="addSourceCatalogTitle">Add Source</h3>
+          <span id="addSourceScenePill" class="scene-scope-tag">Scene 1</span>
+        </div>
+        <button id="closeAddSourceBtn" class="modal-close-btn" aria-label="Close" title="Close (Esc)">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <div class="modal-body modal-scroll">
+        <div class="catalog-search-row">
+          <input id="sourceCatalogSearch" class="hw-input" placeholder="Search sources (e.g. camera, image, slideshow, media, text, rtsp)…" autocomplete="off" />
+        </div>
+        <div id="sourceCatalogGrid" class="source-catalog"></div>
+      </div>
+      <div class="modal-footer">
+        <span class="field-hint">Tip: You can also drag &amp; drop any image, video, or audio file directly onto the monitor.</span>
+        <div class="modal-footer-right">
+          <button id="cancelAddSourceBtn" class="hw-btn sm">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SOURCE PROPERTIES & TRANSFORM INSPECTOR MODAL -->
+  <div id="sourcePropsBackdrop" class="modal-backdrop" hidden>
+    <div class="hw-modal lg" role="dialog" aria-modal="true" aria-labelledby="sourcePropsTitle">
+      <div class="modal-header">
+        <div class="modal-header-left">
+          <h3 id="sourcePropsTitle">Source Properties</h3>
+          <div class="drawer-tabs sm" id="propsTabBar">
+            <button class="d-tab active" data-ptab="source">Source</button>
+            <button class="d-tab" data-ptab="transform" id="propsTransformTabBtn">Transform</button>
+            <button class="d-tab" data-ptab="filters" id="propsFiltersTabBtn">Filters &amp; Chroma</button>
+          </div>
+        </div>
+        <button id="closeSourcePropsBtn" class="modal-close-btn" aria-label="Close" title="Close (Esc)">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <div class="modal-body modal-scroll">
+        <div id="ptab-source" class="p-pane active"></div>
+        <div id="ptab-transform" class="p-pane"></div>
+        <div id="ptab-filters" class="p-pane"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="propsResetTransformBtn" class="hw-btn xs ghost">Reset Transform</button>
+        <div class="modal-footer-right">
+          <button id="propsDoneBtn" class="hw-btn sm primary">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- OBS-STYLE HARDWARE AUDIO / VIDEO / SCREEN SOURCE PICKER MODAL (placed after Source Properties so it stacks cleanly above it) -->
+  <div id="devicePickerBackdrop" class="modal-backdrop" hidden>
+    <div class="hw-modal xl" role="dialog" aria-modal="true" aria-labelledby="devicePickerTitle">
+      <div class="modal-header">
+        <div class="modal-header-left">
+          <h3 id="devicePickerTitle">Add Capture Source</h3>
+          <div class="drawer-tabs sm" id="devicePickerModeTabs">
+            <button class="d-tab active" data-dp-tab="new">Create New</button>
+            <button class="d-tab" data-dp-tab="existing">Add Existing (0)</button>
+          </div>
+        </div>
+        <button id="closeDevicePickerBtn" class="modal-close-btn" aria-label="Close" title="Close (Esc)">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <div class="modal-body modal-scroll" id="devicePickerBody"></div>
+      <div class="modal-footer">
+        <span class="field-hint">Hot-plug enabled · Supports USB HDMI cards, Virtual Cams &amp; Audio Interfaces</span>
+        <div class="modal-footer-right">
+          <button id="devicePickerCancelBtn" class="hw-btn sm">Cancel</button>
+          <button id="devicePickerConfirmBtn" class="hw-btn sm primary">Add Source</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRO AUDIO DSP & FILTERS MODAL -->
+  <div id="dspModalBackdrop" class="modal-backdrop" hidden>
+    <div class="hw-modal lg" role="dialog" aria-modal="true" aria-label="Audio DSP &amp; Filters">
+      <div class="modal-header">
+        <div class="modal-header-left">
+          <h3>Audio DSP &amp; Filters</h3>
+          <div class="drawer-tabs sm" id="dspChTabs">
+            <button class="d-tab active" data-dsp-tab="mic">Mic</button>
+            <button class="d-tab" data-dsp-tab="screen">Screen</button>
+            <button class="d-tab" data-dsp-tab="media">Media</button>
+          </div>
+        </div>
+        <button id="closeDspModalBtn" class="modal-close-btn" aria-label="Close" title="Close (Esc)">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <div class="modal-body modal-scroll" id="dspModalBody"></div>
+      <div class="modal-footer">
+        <span id="dspTelemetryBar" class="field-hint">Master -1.5 dBFS brickwall limiter active</span>
+        <div class="modal-footer-right">
+          <button id="dspResetChBtn" class="hw-btn sm">Reset Channel</button>
+          <button id="dspCloseDoneBtn" class="hw-btn sm primary">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RENAME SCENE MODAL -->
+  <div id="sceneModalBackdrop" class="modal-backdrop" hidden>
+    <div class="hw-modal sm" role="dialog" aria-modal="true" aria-labelledby="sceneModalTitle">
+      <div class="modal-header">
+        <h3 id="sceneModalTitle">Rename Scene</h3>
+        <button id="closeSceneModal" class="modal-close-btn" aria-label="Close" title="Close (Esc)">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="scNameInput">Scene Name</label>
+          <input id="scNameInput" class="hw-input" placeholder="e.g. Main Camera, Slides, Intro" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div></div>
+        <div class="modal-footer-right">
+          <button id="scCancelBtn" class="hw-btn sm">Cancel</button>
+          <button id="scSaveBtn" class="hw-btn sm primary">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIRM / PRE-FLIGHT DIALOG -->
+  <div id="confirmBackdrop" class="modal-backdrop" hidden>
+    <div class="hw-modal sm" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <div class="modal-header">
+        <h3 id="confirmTitle">Confirm</h3>
+      </div>
+      <div class="modal-body">
+        <p id="confirmBody" class="modal-desc" hidden></p>
+        <ul id="confirmChecklist" class="preflight-list" hidden></ul>
+      </div>
+      <div class="modal-footer">
+        <div></div>
+        <div class="modal-footer-right">
+          <button id="confirmCancelBtn" class="hw-btn sm">Cancel</button>
+          <button id="confirmOkBtn" class="hw-btn sm primary">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- KEYBOARD SHORTCUTS MODAL -->
+  <div id="shortcutsBackdrop" class="modal-backdrop" hidden>
+    <div class="hw-modal" role="dialog" aria-modal="true" aria-label="Keyboard Shortcuts">
+      <div class="modal-header">
+        <h3>Keyboard Shortcuts</h3>
+        <button id="closeShortcutsBtn" class="modal-close-btn" aria-label="Close" title="Close (Esc)">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="shortcuts-grid">
+          <div class="sc-row"><span>Switch / Cue Scene 1–9</span><kbd>1 – 9</kbd></div>
+          <div class="sc-row"><span>Transition PVW → PGM (Studio Mode)</span><kbd>Space</kbd></div>
+          <div class="sc-row"><span>Toggle Studio Mode (PVW + PGM)</span><kbd>S</kbd></div>
+          <div class="sc-row"><span>Fade to Black (FTB)</span><kbd>F</kbd></div>
+          <div class="sc-row"><span>Mute / Unmute Mic</span><kbd>M</kbd></div>
+          <div class="sc-row"><span>Open Audio DSP &amp; Filters</span><kbd>D</kbd></div>
+          <div class="sc-row"><span>Toggle Safe Area Guides</span><kbd>G</kbd></div>
+          <div class="sc-row"><span>Nudge Selected Source (Shift = Fast)</span><kbd>↑ ↓ ← →</kbd></div>
+          <div class="sc-row"><span>Crop Selected Source Edge on Canvas</span><kbd>Alt + Drag</kbd></div>
+          <div class="sc-row"><span>Free Stretch Corner Handle</span><kbd>Shift + Drag</kbd></div>
+          <div class="sc-row"><span>Undo / Redo Scene Changes</span><kbd>⌘Z / ⇧⌘Z</kbd></div>
+          <div class="sc-row"><span>Remove Selected Source</span><kbd>Delete</kbd></div>
+          <div class="sc-row"><span>Open Output &amp; Stream Keys</span><kbd>,</kbd></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RENDERED OFFSCREEN VIDEO CAPTURE STAGE (never display:none so WebKit decodes live frames!) -->
+  <div id="offscreenMediaSink" class="offscreen-media-sink" aria-hidden="true">
+    <video id="screenVideo" autoplay playsinline muted></video>
+  </div>
+  <input id="assetFileInput" type="file" hidden />
+
+  <!-- TOAST STACK -->
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

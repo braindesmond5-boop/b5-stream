@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>B5 Stream — Broadcast Scripture Overlay</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    body.projector {
+      background: radial-gradient(circle at 50% 35%, #162038 0%, #070a12 75%);
+    }
+
+    /* Lower-Third Broadcast Card */
+    .lt-wrap {
+      position: fixed;
+      left: 4.5vw;
+      right: 4.5vw;
+      bottom: 5.5vh;
+      opacity: 0;
+      transform: translateY(24px);
+      transition: opacity 0.35s cubic-bezier(.16,1,.3,1), transform 0.35s cubic-bezier(.16,1,.3,1);
+      pointer-events: none;
+    }
+    .lt-wrap.visible { opacity: 1; transform: translateY(0); }
+
+    .lt-card {
+      position: relative;
+      padding: 2.8vh 3vw 2.6vh;
+      border-radius: 16px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+    .lt-badge {
+      position: absolute;
+      top: -1.8vh;
+      left: 2.6vw;
+      padding: 0.65vh 1.5vw;
+      border-radius: 999px;
+      font-size: 1.55vw;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    }
+    .lt-text {
+      font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
+      font-size: 2.15vw;
+      line-height: 1.42;
+      margin-top: 0.6vh;
+    }
+
+    /* Theme 1: Gold */
+    .theme-gold .lt-card {
+      background: linear-gradient(135deg, rgba(13, 17, 28, 0.94) 0%, rgba(19, 25, 40, 0.92) 100%);
+      border: 1px solid rgba(224, 176, 68, 0.35);
+      color: #f8fafc;
+    }
+    .theme-gold .lt-badge {
+      background: linear-gradient(135deg, #f2ca63 0%, #cfa033 100%);
+      color: #0b0d11;
+    }
+
+    /* Theme 2: Glass */
+    .theme-glass .lt-card {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+    }
+    .theme-glass .lt-badge {
+      background: rgba(255, 255, 255, 0.95);
+      color: #0f172a;
+    }
+
+    /* Theme 3: White */
+    .theme-white .lt-card {
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      color: #0f172a;
+    }
+    .theme-white .lt-badge {
+      background: #111827;
+      color: #f8fafc;
+    }
+
+    /* Full-Screen Scripture Stage */
+    .fs-wrap {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 8vh 10vw;
+      text-align: center;
+      background: radial-gradient(circle at 50% 35%, #16213a 0%, #070a12 75%);
+      opacity: 0;
+      transform: scale(0.985);
+      transition: opacity 0.4s ease, transform 0.4s ease;
+      pointer-events: none;
+    }
+    .fs-wrap.visible { opacity: 1; transform: scale(1); }
+    .fs-text {
+      font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
+      font-size: clamp(28px, 3.6vw, 66px);
+      line-height: 1.42;
+      color: #ffffff;
+      max-width: 78vw;
+      text-shadow: 0 4px 28px rgba(0, 0, 0, 0.45);
+    }
+    .fs-ref {
+      margin-top: 4vh;
+      font-size: clamp(18px, 2vw, 34px);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #e5b84b;
+      text-transform: uppercase;
+    }
+
+    .theme-white .fs-wrap {
+      background: radial-gradient(circle at 50% 35%, #ffffff 0%, #edf1f7 80%);
+    }
+    .theme-white .fs-text { color: #0f172a; text-shadow: none; }
+    .theme-white .fs-ref { color: #b45309; }
+
+    /* Projector standby watermark */
+    .standby {
+      position: fixed;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1.2vh;
+      color: rgba(255, 255, 255, 0.85);
+    }
+    body.projector .standby.visible { display: flex; }
+    .standby-church { font-size: 3.4vw; font-weight: 700; letter-spacing: -0.02em; }
+    .standby-sub { font-size: 1.4vw; color: #e5b84b; letter-spacing: 0.14em; text-transform: uppercase; }
+  </style>
+</head>
+<body class="theme-gold">
+  <div id="standby" class="standby visible">
+    <div id="standbyChurch" class="standby-church">Grace Sanctuary</div>
+    <div class="standby-sub">Scripture Projector Ready</div>
+  </div>
+
+  <div id="ltWrap" class="lt-wrap">
+    <div class="lt-card">
+      <div id="ltBadge" class="lt-badge"></div>
+      <div id="ltText" class="lt-text"></div>
+    </div>
+  </div>
+
+  <div id="fsWrap" class="fs-wrap">
+    <div id="fsText" class="fs-text"></div>
+    <div id="fsRef" class="fs-ref"></div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const isProjector = location.pathname.startsWith("/projector") || params.get("mode") === "projector";
+    if (isProjector) document.body.classList.add("projector");
+
+    const ltWrap = document.getElementById("ltWrap");
+    const ltBadge = document.getElementById("ltBadge");
+    const ltText = document.getElementById("ltText");
+    const fsWrap = document.getElementById("fsWrap");
+    const fsText = document.getElementById("fsText");
+    const fsRef = document.getElementById("fsRef");
+    const standby = document.getElementById("standby");
+    const standbyChurch = document.getElementById("standbyChurch");
+
+    const VALID_THEMES = new Set(["gold", "glass", "white"]);
+
+    function apply(config, state) {
+      if (config && config.churchName) standbyChurch.textContent = config.churchName;
+      if (!state) return;
+
+      const theme = VALID_THEMES.has(state.bibleTheme) ? state.bibleTheme : "gold";
+      document.body.classList.remove("theme-gold", "theme-glass", "theme-white");
+      document.body.classList.add(`theme-${theme}`);
+
+      const verse = state.bible;
+      if (!verse) {
+        ltWrap.classList.remove("visible");
+        fsWrap.classList.remove("visible");
+        standby.classList.add("visible");
+        return;
+      }
+
+      standby.classList.remove("visible");
+      const refLabel = `${verse.reference}${verse.translation ? ` (${verse.translation})` : ""}`;
+      const forceFull = isProjector || state.bibleStyle === "fullscreen";
+
+      if (forceFull) {
+        ltWrap.classList.remove("visible");
+        fsText.textContent = `“${verse.text}”`;
+        fsRef.textContent = `— ${refLabel}`;
+        fsWrap.classList.add("visible");
+      } else {
+        fsWrap.classList.remove("visible");
+        ltBadge.textContent = refLabel;
+        ltText.textContent = `“${verse.text}”`;
+        ltWrap.classList.add("visible");
+      }
+    }
+
+    function connect() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${proto}//${location.host}/ws/control`);
+      let cfg = null;
+      ws.onmessage = (ev) => {
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch { return; }
+        if (msg.type === "init") { cfg = msg.config; apply(cfg, msg.state); }
+        if (msg.type === "config") { cfg = msg.config; apply(cfg, null); }
+        if (msg.type === "state" || msg.type === "stream-stopped") { apply(cfg, msg.state); }
+      };
+      ws.onclose = () => setTimeout(connect, 1500);
+    }
+    connect();
+  </script>
+</body>
+</html>
