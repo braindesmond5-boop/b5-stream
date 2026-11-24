@@ -817,12 +817,29 @@ function connectControl() {
     } else if (msg.type === "stats") {
       const st = msg.stats;
       const parts = [st.fps ? `${st.fps} fps` : "", st.bitrate || ""].filter(Boolean);
+      const rtmpErrs = state?.rtmpErrors || [];
       if (parts.length) {
         $("signalStats").textContent = parts.join(" · ");
-        $("encoderLog").textContent = `Live · ${parts.join(" · ")}${st.speed ? ` · ${st.speed}` : ""}`;
+        if (rtmpErrs.length) {
+          const last = rtmpErrs[rtmpErrs.length - 1];
+          $("encoderLog").textContent = `⚠ ${last.destinationName} failed (${last.reason}) · ${parts.join(" · ")}`;
+        } else {
+          $("encoderLog").textContent = `Live · ${parts.join(" · ")}${st.speed ? ` · ${st.speed}` : ""}`;
+        }
       }
+    } else if (msg.type === "rtmp-error") {
+      if (msg.state) state = msg.state;
+      renderState();
+      const err = msg.error || {};
+      const destName = err.destinationName || "RTMP destination";
+      const reason = err.reason || "connection failed";
+      const detail = err.allFailed && state?.recording
+        ? `${destName} disconnected (${reason}) — Local recording is still running.`
+        : `RTMP stream failed (${destName}): ${reason}`;
+      $("encoderLog").textContent = `⚠ ${detail}`;
+      toast(detail, "error", 9000);
     } else if (msg.type === "log") {
-      if (msg.line) $("encoderLog").textContent = msg.line;
+      if (msg.line && !(state?.rtmpErrors?.length)) $("encoderLog").textContent = msg.line;
     } else if (msg.type === "stream-stopped") {
       state = msg.state;
       maybeStopMediaRecorder();
@@ -2005,9 +2022,21 @@ function renderState() {
   const isRec = Boolean(state.recording);
   const isFtb = Boolean(state.ftb);
 
+  const rtmpErrs = state.rtmpErrors || [];
   const liveBadge = $("liveBadge");
-  liveBadge.className = isLive ? "tally-pill live" : "tally-pill";
-  liveBadge.innerHTML = `<span class="tally-dot"></span>${isLive ? "Live" : "Standby"}`;
+  if (!isLive && isRec && rtmpErrs.length) {
+    liveBadge.className = "tally-pill warn";
+    liveBadge.innerHTML = `<span class="tally-dot"></span>RTMP Failed`;
+    liveBadge.title = rtmpErrs.map((e) => `${e.destinationName}: ${e.reason}`).join(" | ");
+  } else if (isLive && rtmpErrs.length) {
+    liveBadge.className = "tally-pill warn";
+    liveBadge.innerHTML = `<span class="tally-dot"></span>Live · ${rtmpErrs.length} Failed`;
+    liveBadge.title = rtmpErrs.map((e) => `${e.destinationName}: ${e.reason}`).join(" | ");
+  } else {
+    liveBadge.className = isLive ? "tally-pill live" : "tally-pill";
+    liveBadge.innerHTML = `<span class="tally-dot"></span>${isLive ? "Live" : "Standby"}`;
+    liveBadge.title = "";
+  }
   $("recBadge").hidden = !isRec;
 
   if (!isLive && !isRec) {

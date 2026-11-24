@@ -216,6 +216,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .tally-pill.live .tally-dot { background: #fff; animation: pulseDot 1.3s ease-in-out infinite; }
 .tally-pill.rec { background: var(--rec-soft); color: var(--rec); border: 1px solid var(--rec-border); }
 .tally-pill.rec .tally-dot { background: var(--rec); }
+.tally-pill.warn { background: #b45309; color: #fff; }
+.tally-pill.warn .tally-dot { background: #fde68a; animation: pulseDot 1s ease-in-out infinite; }
 
 @keyframes pulseDot {
   0%, 100% { opacity: 1; }

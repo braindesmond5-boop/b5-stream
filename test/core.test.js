@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { normalizeReference, BibleService } from "../server/bible.js";
-import { buildFfmpegArgs, buildRtmpUrl, parseFfmpegStats } from "../server/ffmpeg.js";
+import { buildFfmpegArgs, buildRtmpUrl, parseFfmpegStats, parseRtmpFailure, redactStreamKeys } from "../server/ffmpeg.js";
 import { validateNetcamUrl } from "../server/netcam.js";
 import { ReplayBuffer } from "../server/replay.js";
 import { Store, validateRecordingsDir } from "../server/store.js";
@@ -102,6 +102,28 @@ test("parseFfmpegStats extracts fps, bitrate, time, speed", () => {
   assert.equal(st.bitrate, "1623.4kbits/s");
   assert.equal(st.time, "00:00:10.33");
   assert.equal(st.speed, "1.00x");
+});
+
+test("parseRtmpFailure detects tee and single-output RTMP errors and redacts stream keys", () => {
+  const dests = [
+    { id: "youtube", name: "YouTube Live", url: "rtmp://a.rtmp.youtube.com/live2", key: "secret-yt-key", fullUrl: "rtmp://a.rtmp.youtube.com/live2/secret-yt-key" }
+  ];
+
+  // Tee muxer indexed RTMP slave failure
+  const teeErr = parseRtmpFailure("[tee @ 0x1] Slave muxer #0 failed: Connection refused, continuing with 1/2 slaves.", dests);
+  assert.deepEqual(teeErr, { index: 0, destinationId: "youtube", destinationName: "YouTube Live", reason: "Connection refused" });
+
+  // Tee muxer local recording slave (#1) is NOT reported as an RTMP failure
+  assert.equal(parseRtmpFailure("[tee @ 0x1] Slave muxer #1 failed: No space left on device, continuing with 1/2 slaves.", dests), null);
+
+  // Single-output RTMP failure
+  const singleErr = parseRtmpFailure("[out#0/flv @ 0x1] Error opening output rtmp://a.rtmp.youtube.com/live2/secret-yt-key: Connection refused", dests);
+  assert.deepEqual(singleErr, { index: 0, destinationId: "youtube", destinationName: "YouTube Live", reason: "Connection refused" });
+
+  // Stream key redaction
+  const redacted = redactStreamKeys("Error opening rtmp://a.rtmp.youtube.com/live2/secret-yt-key: fail", dests);
+  assert.ok(!redacted.includes("secret-yt-key"));
+  assert.ok(redacted.includes("[REDACTED]"));
 });
 
 test("Store persists config atomically and rejects unsafe recordingsDir (.app bundles)", () => {

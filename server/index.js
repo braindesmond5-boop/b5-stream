@@ -53,7 +53,8 @@ const liveState = {
   recording: false,
   startedAt: null,
   stats: null,
-  lastLog: ""
+  lastLog: "",
+  rtmpErrors: []
 };
 
 const PATCHABLE_STATE_KEYS = new Set([
@@ -82,11 +83,27 @@ const runner = new StreamRunner({
     liveState.lastLog = line;
     broadcastControl({ type: "log", line });
   },
+  onRtmpError(err) {
+    liveState.rtmpErrors = [
+      ...liveState.rtmpErrors.filter((e) => e.destinationId !== err.destinationId),
+      {
+        destinationId: err.destinationId,
+        destinationName: err.destinationName,
+        reason: err.reason,
+        at: Date.now()
+      }
+    ];
+    if (err.allFailed) {
+      liveState.streaming = false;
+    }
+    broadcastControl({ type: "rtmp-error", error: err, state: liveState });
+  },
   onExit({ code, recordFile }) {
     liveState.streaming = false;
     liveState.recording = false;
     liveState.startedAt = null;
     liveState.stats = null;
+    liveState.rtmpErrors = [];
     keepAwake(false);
     broadcastControl({ type: "stream-stopped", code, recordFile, state: liveState });
   }
@@ -369,6 +386,7 @@ const server = http.createServer(async (req, res) => {
       liveState.recording = recordLocal;
       liveState.startedAt = Date.now();
       liveState.lastLog = "";
+      liveState.rtmpErrors = [];
       if (cfg.keepAwakeEnabled !== false) keepAwake(true);
       broadcastControl({ type: "state", state: liveState });
       return sendJson(res, 200, { ok: true, recordFile, state: liveState });

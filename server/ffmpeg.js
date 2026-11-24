@@ -121,14 +121,93 @@ export function parseFfmpegStats(line) {
   };
 }
 
+export function redactStreamKeys(line, destinations = []) {
+  let out = String(line || "");
+  for (const d of destinations || []) {
+    const key = String(d?.key || "").trim().replace(/^\/+/, "");
+    if (key) {
+      out = out.split(key).join("[REDACTED]");
+    }
+  }
+  return out;
+}
+
+export function parseRtmpFailure(line, activeDestinations = []) {
+  const text = String(line || "").trim();
+  if (!text) return null;
+
+  // 1. FFmpeg tee muxer indexed failure:
+  //    [tee @ ...] Slave muxer #0 failed: Connection refused, continuing with 1/2 slaves.
+  const teeIdx = text.match(/\[tee\b[^\]]*\]\s*Slave muxer #(\d+) failed:\s*([^,\n]+?)(?:,\s*continuing.*)?$/i);
+  if (teeIdx) {
+    const index = Number(teeIdx[1]);
+    if (index < 0 || index >= activeDestinations.length) return null; // Ignore local recording slave
+    const dest = activeDestinations[index];
+    return {
+      index,
+      destinationId: dest.id || `rtmp-${index}`,
+      destinationName: dest.name || "RTMP stream",
+      reason: redactStreamKeys(teeIdx[2].trim(), activeDestinations)
+    };
+  }
+
+  // 2. FFmpeg tee muxer slave error opening/writing:
+  //    [tee @ ...] Slave '[f=flv:onfail=ignore]rtmp://...': error opening: Connection refused
+  const teeSlave = text.match(/\[tee\b[^\]]*\]\s*Slave '([^']+)':\s*error (?:opening|writing[^:]*):\s*(.+)$/i);
+  if (teeSlave && /rtmps?:\/\//i.test(teeSlave[1])) {
+    const matchIdx = activeDestinations.findIndex((d) => d.fullUrl && teeSlave[1].includes(d.fullUrl));
+    const idx = matchIdx >= 0 ? matchIdx : 0;
+    const dest = activeDestinations[idx];
+    return {
+      index: idx,
+      destinationId: dest?.id || `rtmp-${idx}`,
+      destinationName: dest?.name || "RTMP stream",
+      reason: redactStreamKeys(teeSlave[2].trim(), activeDestinations)
+    };
+  }
+
+  // 3. Single-output RTMP failure (no tee muxer):
+  //    [out#0/flv @ ...] Error opening output rtmp://...: Connection refused
+  //    av_interleaved_write_frame(): Broken pipe / [rtmp @ ...] Cannot open connection ...
+  const openErr = text.match(/Error opening output (?:file )?(rtmps?:\/\/\S+?):\s*(.+)$/i);
+  if (openErr && activeDestinations.length > 0) {
+    const matchIdx = activeDestinations.findIndex((d) => d.fullUrl && openErr[1].startsWith(d.fullUrl));
+    const idx = matchIdx >= 0 ? matchIdx : 0;
+    const dest = activeDestinations[idx];
+    return {
+      index: idx,
+      destinationId: dest.id || `rtmp-${idx}`,
+      destinationName: dest.name || "RTMP stream",
+      reason: redactStreamKeys(openErr[2].trim(), activeDestinations)
+    };
+  }
+
+  const rtmpProtoErr = text.match(/\[rtmps?\b[^\]]*\]\s*(Cannot open connection|Server error|Handshake failed|RTMP_ReadPacket|WriteN|Connection refused|Input\/output error|Broken pipe|Operation timed out)(.*)$/i);
+  if (rtmpProtoErr && activeDestinations.length === 1) {
+    const dest = activeDestinations[0];
+    const reason = `${rtmpProtoErr[1]}${rtmpProtoErr[2] || ""}`.trim();
+    return {
+      index: 0,
+      destinationId: dest.id || "rtmp-0",
+      destinationName: dest.name || "RTMP stream",
+      reason: redactStreamKeys(reason, activeDestinations)
+    };
+  }
+
+  return null;
+}
+
 export class StreamRunner {
-  constructor({ onStats, onLog, onExit }) {
+  constructor({ onStats, onLog, onRtmpError, onExit }) {
     this.proc = null;
     this.startedAt = null;
     this.recordFile = "";
     this._stopTimers = [];
+    this._activeDestinations = [];
+    this._failedDestinations = new Set();
     this.onStats = onStats || (() => {});
     this.onLog = onLog || (() => {});
+    this.onRtmpError = onRtmpError || (() => {});
     this.onExit = onExit || (() => {});
   }
 
@@ -182,9 +261,22 @@ export class StreamRunner {
       fps,
       encoder
     });
+    const activeDestinations = (destinations || [])
+      .filter((d) => d && d.enabled)
+      .map((d) => ({
+        id: d.id || "",
+        name: d.name || "RTMP stream",
+        url: String(d.url || "").trim(),
+        key: String(d.key || "").trim().replace(/^\/+/, ""),
+        fullUrl: buildRtmpUrl(d)
+      }))
+      .filter((d) => Boolean(d.fullUrl));
+
     const bin = resolveFfmpegPath();
     this.recordFile = recordFile;
     this.startedAt = Date.now();
+    this._activeDestinations = activeDestinations;
+    this._failedDestinations = new Set();
     this._clearStopTimers();
 
     const proc = spawn(bin, args, { stdio: ["pipe", "ignore", "pipe"] });
@@ -197,8 +289,23 @@ export class StreamRunner {
         const trimmed = line.trim();
         if (!trimmed) continue;
         const stats = parseFfmpegStats(trimmed);
-        if (stats) this.onStats(stats);
-        else this.onLog(trimmed);
+        if (stats) {
+          this.onStats(stats);
+        } else {
+          const failure = parseRtmpFailure(trimmed, this._activeDestinations);
+          if (failure && !this._failedDestinations.has(failure.index)) {
+            this._failedDestinations.add(failure.index);
+            const totalCount = this._activeDestinations.length;
+            const failedCount = this._failedDestinations.size;
+            this.onRtmpError({
+              ...failure,
+              failedCount,
+              totalCount,
+              allFailed: totalCount > 0 && failedCount >= totalCount
+            });
+          }
+          this.onLog(redactStreamKeys(trimmed, this._activeDestinations));
+        }
       }
     });
 
