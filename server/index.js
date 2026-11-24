@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { Store, validateRecordingsDir } from "./store.js";
 import { BibleService } from "./bible.js";
-import { StreamRunner } from "./ffmpeg.js";
+import { StreamRunner, computeStreamHealth } from "./ffmpeg.js";
 import { NetcamManager } from "./netcam.js";
 import { ReplayBuffer } from "./replay.js";
 import { ensureLocalTlsCert } from "./https-helper.js";
@@ -54,7 +54,8 @@ const liveState = {
   startedAt: null,
   stats: null,
   lastLog: "",
-  rtmpErrors: []
+  rtmpErrors: [],
+  health: null
 };
 
 const PATCHABLE_STATE_KEYS = new Set([
@@ -74,10 +75,29 @@ const countdownTimer = setInterval(() => {
   }
 }, 1000);
 
+function refreshLiveHealth(overrideStats) {
+  const tel = runner.getTelemetry();
+  liveState.health = computeStreamHealth({
+    streaming: liveState.streaming,
+    recording: liveState.recording,
+    startedAt: liveState.startedAt || tel.startedAt,
+    stats: overrideStats !== undefined ? overrideStats : liveState.stats,
+    targetFps: tel.targetFps,
+    targetBitrateKbps: tel.targetBitrateKbps,
+    rtmpErrors: liveState.rtmpErrors,
+    activeDestinations: tel.activeDestinations,
+    backpressureBytes: tel.backpressureBytes,
+    droppedChunks: tel.droppedChunks,
+    bitrateHistory: tel.bitrateHistory
+  });
+  return liveState.health;
+}
+
 const runner = new StreamRunner({
   onStats(stats) {
     liveState.stats = stats;
-    broadcastControl({ type: "stats", stats });
+    const health = refreshLiveHealth(stats);
+    broadcastControl({ type: "stats", stats, health });
   },
   onLog(line) {
     liveState.lastLog = line;
@@ -96,6 +116,7 @@ const runner = new StreamRunner({
     if (err.allFailed) {
       liveState.streaming = false;
     }
+    refreshLiveHealth();
     broadcastControl({ type: "rtmp-error", error: err, state: liveState });
   },
   onExit({ code, recordFile }) {
@@ -104,6 +125,7 @@ const runner = new StreamRunner({
     liveState.startedAt = null;
     liveState.stats = null;
     liveState.rtmpErrors = [];
+    liveState.health = null;
     keepAwake(false);
     broadcastControl({ type: "stream-stopped", code, recordFile, state: liveState });
   }
@@ -387,6 +409,8 @@ const server = http.createServer(async (req, res) => {
       liveState.startedAt = Date.now();
       liveState.lastLog = "";
       liveState.rtmpErrors = [];
+      liveState.stats = null;
+      refreshLiveHealth(null);
       if (cfg.keepAwakeEnabled !== false) keepAwake(true);
       broadcastControl({ type: "state", state: liveState });
       return sendJson(res, 200, { ok: true, recordFile, state: liveState });

@@ -113,12 +113,164 @@ export function parseFfmpegStats(line) {
     const m = line.match(re);
     return m ? m[1].trim() : null;
   };
+  const fps = pick(/fps=\s*([\d.]+)/);
+  const bitrate = pick(/bitrate=\s*([\d.]+\s*\w+\/s)/);
+  const time = pick(/time=\s*([\d:.]+)/);
+  const speed = pick(/speed=\s*([\d.]+x)/);
+  const frameStr = pick(/frame=\s*(\d+)/);
+  const dropStr = pick(/drop=\s*(\d+)/);
+  const dupStr = pick(/dup=\s*(\d+)/);
+
+  let bitrateKbps = null;
+  if (bitrate) {
+    const bm = bitrate.match(/^([\d.]+)\s*([kKmMgG]?)bits\/s$/);
+    if (bm) {
+      const val = Number(bm[1]);
+      const unit = bm[2].toLowerCase();
+      if (Number.isFinite(val)) {
+        bitrateKbps = unit === "m" ? val * 1000 : unit === "g" ? val * 1000000 : unit === "k" ? val : val / 1000;
+      }
+    }
+  }
+
+  const fpsNum = fps !== null && Number.isFinite(Number(fps)) ? Number(fps) : null;
+  const speedNum = speed !== null && Number.isFinite(Number(speed.replace(/x$/i, ""))) ? Number(speed.replace(/x$/i, "")) : null;
+
   return {
-    fps: pick(/fps=\s*([\d.]+)/),
-    bitrate: pick(/bitrate=\s*([\d.]+\w+\/s)/),
-    time: pick(/time=\s*([\d:.]+)/),
-    speed: pick(/speed=\s*([\d.]+x)/)
+    fps,
+    bitrate,
+    time,
+    speed,
+    frame: frameStr !== null ? Number(frameStr) : null,
+    drop: dropStr !== null ? Number(dropStr) : 0,
+    dup: dupStr !== null ? Number(dupStr) : 0,
+    fpsNum,
+    speedNum,
+    bitrateKbps: bitrateKbps !== null ? Math.round(bitrateKbps) : null
   };
+}
+
+export function computeStreamHealth({
+  streaming = false,
+  recording = false,
+  startedAt = null,
+  stats = null,
+  targetFps = 30,
+  targetBitrateKbps = 2500,
+  rtmpErrors = [],
+  activeDestinations = [],
+  backpressureBytes = 0,
+  droppedChunks = 0,
+  bitrateHistory = [],
+  now = Date.now()
+} = {}) {
+  const safeTargetFps = Math.max(1, Number(targetFps) || 30);
+  const safeTargetBitrate = Math.max(400, Number(targetBitrateKbps) || 2500);
+  const errById = new Map((rtmpErrors || []).map((e) => [e.destinationId, e]));
+
+  const destinations = [];
+  let failedRtmpCount = 0;
+  for (let i = 0; i < (activeDestinations || []).length; i++) {
+    const d = activeDestinations[i];
+    const id = d.id || `rtmp-${i}`;
+    const err = errById.get(id);
+    if (err) {
+      failedRtmpCount += 1;
+      destinations.push({
+        id,
+        name: d.name || err.destinationName || "RTMP stream",
+        kind: "rtmp",
+        status: "failed",
+        reason: err.reason || "Connection failed"
+      });
+    } else {
+      destinations.push({
+        id,
+        name: d.name || "RTMP stream",
+        kind: "rtmp",
+        status: stats ? "live" : "connecting",
+        reason: ""
+      });
+    }
+  }
+  if (recording) {
+    destinations.push({
+      id: "local-recording",
+      name: "Local Recording",
+      kind: "record",
+      status: stats ? "live" : "connecting",
+      reason: ""
+    });
+  }
+
+  const totalFrames = Number.isFinite(stats?.frame) ? stats.frame : 0;
+  const droppedFrames = Number.isFinite(stats?.drop) ? stats.drop : 0;
+  const denom = totalFrames + droppedFrames;
+  const dropPct = denom > 0 ? Math.round((droppedFrames / denom) * 1000) / 10 : 0;
+  const bitrateKbps = Number.isFinite(stats?.bitrateKbps) ? Math.round(stats.bitrateKbps) : null;
+  const fps = Number.isFinite(stats?.fpsNum) ? stats.fpsNum : null;
+  const speed = Number.isFinite(stats?.speedNum) ? stats.speedNum : null;
+  const safeDroppedChunks = Math.max(0, Number(droppedChunks) || 0);
+  const safeBackpressure = Math.max(0, Number(backpressureBytes) || 0);
+  const congested = safeBackpressure >= 512 * 1024 || safeDroppedChunks > 0;
+  const allRtmpFailed = activeDestinations.length > 0 && failedRtmpCount >= activeDestinations.length;
+
+  const base = {
+    bitrateKbps,
+    targetBitrateKbps: safeTargetBitrate,
+    fps,
+    targetFps: safeTargetFps,
+    speed,
+    droppedFrames,
+    totalFrames,
+    dropPct,
+    droppedChunks: safeDroppedChunks,
+    congested,
+    bitrateHistory: Array.isArray(bitrateHistory) ? bitrateHistory.slice(-24) : [],
+    destinations
+  };
+
+  if (!streaming && !recording) {
+    return { ...base, level: "idle", label: "Standby", bars: 0 };
+  }
+
+  if (allRtmpFailed) {
+    return { ...base, level: "poor", label: "RTMP Failed", bars: 0 };
+  }
+
+  const elapsedSec = startedAt ? Math.max(0, (now - startedAt) / 1000) : 0;
+  if (!stats) {
+    if (elapsedSec > 8) {
+      return { ...base, level: "poor", label: "No Signal", bars: 1 };
+    }
+    return { ...base, level: "connecting", label: "Connecting", bars: 2 };
+  }
+
+  const isPoor =
+    (elapsedSec >= 4 && speed !== null && speed < 0.75) ||
+    dropPct >= 5 ||
+    safeDroppedChunks >= 3 ||
+    safeBackpressure >= 1.5 * 1024 * 1024 ||
+    (elapsedSec >= 5 && bitrateKbps !== null && bitrateKbps < safeTargetBitrate * 0.35);
+
+  if (isPoor) {
+    return { ...base, level: "poor", label: "Poor", bars: 1 };
+  }
+
+  const isFair =
+    failedRtmpCount > 0 ||
+    (elapsedSec >= 4 && speed !== null && speed < 0.92) ||
+    dropPct >= 1 ||
+    safeDroppedChunks >= 1 ||
+    safeBackpressure >= 512 * 1024 ||
+    (elapsedSec >= 4 && fps !== null && fps < safeTargetFps * 0.78) ||
+    (elapsedSec >= 5 && bitrateKbps !== null && bitrateKbps < safeTargetBitrate * 0.65);
+
+  if (isFair) {
+    return { ...base, level: "fair", label: "Unstable", bars: 2 };
+  }
+
+  return { ...base, level: "good", label: "Excellent", bars: 3 };
 }
 
 export function redactStreamKeys(line, destinations = []) {
@@ -205,6 +357,14 @@ export class StreamRunner {
     this._stopTimers = [];
     this._activeDestinations = [];
     this._failedDestinations = new Set();
+    this._targetFps = 30;
+    this._targetBitrateKbps = 2500;
+    this._droppedChunks = 0;
+    this._ingestSamples = [];
+    this._fileSizeSamples = [];
+    this._lastMeasuredBitrateKbps = null;
+    this._bitrateHistory = [];
+    this._lastStats = null;
     this.onStats = onStats || (() => {});
     this.onLog = onLog || (() => {});
     this.onRtmpError = onRtmpError || (() => {});
@@ -213,6 +373,69 @@ export class StreamRunner {
 
   get running() {
     return Boolean(this.proc && this.proc.exitCode === null);
+  }
+
+  getTelemetry() {
+    return {
+      startedAt: this.startedAt,
+      targetFps: this._targetFps,
+      targetBitrateKbps: this._targetBitrateKbps,
+      activeDestinations: this._activeDestinations.map((d) => ({ id: d.id, name: d.name })),
+      backpressureBytes: this.running && this.proc?.stdin ? this.proc.stdin.writableLength : 0,
+      droppedChunks: this._droppedChunks,
+      bitrateHistory: this._bitrateHistory.slice(-24),
+      stats: this._lastStats
+    };
+  }
+
+  _measureBitrateKbps(parsedStats) {
+    if (parsedStats && Number.isFinite(parsedStats.bitrateKbps) && parsedStats.bitrateKbps > 0) {
+      this._lastMeasuredBitrateKbps = parsedStats.bitrateKbps;
+      return parsedStats.bitrateKbps;
+    }
+    const now = Date.now();
+    // In FFmpeg tee mode, stderr prints bitrate=N/A; measure exact encoded output rate from local file growth
+    // using a rolling 5s window so fragmented MP4 keyframe flushes (every 2s) stay smooth and accurate.
+    if (this.recordFile) {
+      try {
+        const size = fs.statSync(this.recordFile).size;
+        this._fileSizeSamples.push({ t: now, size });
+        const fCut = now - 5000;
+        while (this._fileSizeSamples.length > 2 && this._fileSizeSamples[0].t < fCut) {
+          this._fileSizeSamples.shift();
+        }
+        if (this._fileSizeSamples.length >= 2) {
+          const oldest = this._fileSizeSamples[0];
+          const dt = (now - oldest.t) / 1000;
+          const db = size - oldest.size;
+          if (dt >= 1.2 && db > 8192) {
+            const kbps = Math.round(((db * 8) / dt) / 1000);
+            if (kbps > 0) {
+              this._lastMeasuredBitrateKbps = kbps;
+              return kbps;
+            }
+          }
+        }
+      } catch { /* file not created yet */ }
+    }
+    // Multistream tee fallback (no local file): rolling 3s ingest throughput
+    const cutoff = now - 3000;
+    while (this._ingestSamples.length && this._ingestSamples[0].t < cutoff) {
+      this._ingestSamples.shift();
+    }
+    if (this._ingestSamples.length >= 2) {
+      const spanSec = (now - this._ingestSamples[0].t) / 1000;
+      if (spanSec >= 0.5) {
+        let total = 0;
+        for (const s of this._ingestSamples) total += s.bytes;
+        const kbps = Math.round(((total * 8) / spanSec) / 1000);
+        if (kbps > 0) {
+          this._lastMeasuredBitrateKbps = kbps;
+          return kbps;
+        }
+      }
+    }
+    return this._lastMeasuredBitrateKbps;
   }
 
   _clearStopTimers() {
@@ -277,6 +500,14 @@ export class StreamRunner {
     this.startedAt = Date.now();
     this._activeDestinations = activeDestinations;
     this._failedDestinations = new Set();
+    this._targetFps = Math.max(15, Math.min(60, Math.round(Number(fps) || 30)));
+    this._targetBitrateKbps = Math.max(400, Math.min(20000, Math.round(Number(bitrateKbps) || 2500)));
+    this._droppedChunks = 0;
+    this._ingestSamples = [];
+    this._fileSizeSamples = [];
+    this._lastMeasuredBitrateKbps = null;
+    this._bitrateHistory = [];
+    this._lastStats = null;
     this._clearStopTimers();
 
     const proc = spawn(bin, args, { stdio: ["pipe", "ignore", "pipe"] });
@@ -290,6 +521,14 @@ export class StreamRunner {
         if (!trimmed) continue;
         const stats = parseFfmpegStats(trimmed);
         if (stats) {
+          const measuredKbps = this._measureBitrateKbps(stats);
+          if (measuredKbps !== null) {
+            stats.bitrateKbps = measuredKbps;
+            if (!stats.bitrate) stats.bitrate = `${measuredKbps}kbits/s`;
+            this._bitrateHistory.push(measuredKbps);
+            if (this._bitrateHistory.length > 24) this._bitrateHistory.shift();
+          }
+          this._lastStats = stats;
           this.onStats(stats);
         } else {
           const failure = parseRtmpFailure(trimmed, this._activeDestinations);
@@ -333,7 +572,18 @@ export class StreamRunner {
 
   write(chunk) {
     if (!this.running || !this.proc.stdin.writable) return false;
-    if (this.proc.stdin.writableLength > 2 * 1024 * 1024) return false;
+    if (this.proc.stdin.writableLength > 2 * 1024 * 1024) {
+      this._droppedChunks += 1;
+      return false;
+    }
+    const now = Date.now();
+    this._ingestSamples.push({ t: now, bytes: chunk?.length || 0 });
+    if (this._ingestSamples.length > 80) {
+      const cutoff = now - 3000;
+      while (this._ingestSamples.length && this._ingestSamples[0].t < cutoff) {
+        this._ingestSamples.shift();
+      }
+    }
     return this.proc.stdin.write(chunk);
   }
 

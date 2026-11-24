@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { normalizeReference, BibleService } from "../server/bible.js";
-import { buildFfmpegArgs, buildRtmpUrl, parseFfmpegStats, parseRtmpFailure, redactStreamKeys } from "../server/ffmpeg.js";
+import { buildFfmpegArgs, buildRtmpUrl, parseFfmpegStats, parseRtmpFailure, redactStreamKeys, computeStreamHealth } from "../server/ffmpeg.js";
 import { validateNetcamUrl } from "../server/netcam.js";
 import { ReplayBuffer } from "../server/replay.js";
 import { Store, validateRecordingsDir } from "../server/store.js";
@@ -96,12 +96,81 @@ test("ReplayBuffer detects both WebM EBML and MP4 ftyp init headers cleanly", ()
   assert.equal(rb.chunks.length, 1);
 });
 
-test("parseFfmpegStats extracts fps, bitrate, time, speed", () => {
-  const st = parseFfmpegStats("frame=  310 fps= 30.1 q=-0.0 size= 2048kB time=00:00:10.33 bitrate=1623.4kbits/s speed=1.00x");
+test("parseFfmpegStats extracts fps, bitrate, time, speed, frames, and drop", () => {
+  const st = parseFfmpegStats("frame=  310 fps= 30.1 q=-0.0 size= 2048kB time=00:00:10.33 bitrate=1623.4kbits/s dup=0 drop=2 speed=1.00x");
   assert.equal(st.fps, "30.1");
   assert.equal(st.bitrate, "1623.4kbits/s");
   assert.equal(st.time, "00:00:10.33");
   assert.equal(st.speed, "1.00x");
+  assert.equal(st.frame, 310);
+  assert.equal(st.drop, 2);
+  assert.equal(st.bitrateKbps, 1623);
+  assert.equal(st.speedNum, 1);
+});
+
+test("computeStreamHealth classifies Excellent, Unstable, Poor, and RTMP Failed states", () => {
+  const now = 100000;
+  const activeDestinations = [{ id: "youtube", name: "YouTube Live" }];
+
+  const good = computeStreamHealth({
+    streaming: true,
+    recording: true,
+    startedAt: now - 10000,
+    stats: { frame: 300, drop: 0, fpsNum: 30, speedNum: 1.0, bitrateKbps: 2480 },
+    targetFps: 30,
+    targetBitrateKbps: 2500,
+    activeDestinations,
+    now
+  });
+  assert.equal(good.level, "good");
+  assert.equal(good.label, "Excellent");
+  assert.equal(good.bars, 3);
+  assert.equal(good.destinations.length, 2);
+
+  const fair = computeStreamHealth({
+    streaming: true,
+    recording: false,
+    startedAt: now - 10000,
+    stats: { frame: 300, drop: 6, fpsNum: 29, speedNum: 0.96, bitrateKbps: 2400 },
+    targetFps: 30,
+    targetBitrateKbps: 2500,
+    activeDestinations,
+    now
+  });
+  assert.equal(fair.level, "fair");
+  assert.equal(fair.label, "Unstable");
+  assert.equal(fair.bars, 2);
+
+  const poor = computeStreamHealth({
+    streaming: true,
+    recording: false,
+    startedAt: now - 10000,
+    stats: { frame: 300, drop: 0, fpsNum: 18, speedNum: 0.62, bitrateKbps: 700 },
+    targetFps: 30,
+    targetBitrateKbps: 2500,
+    activeDestinations,
+    now
+  });
+  assert.equal(poor.level, "poor");
+  assert.equal(poor.label, "Poor");
+  assert.equal(poor.bars, 1);
+
+  const failed = computeStreamHealth({
+    streaming: false,
+    recording: true,
+    startedAt: now - 10000,
+    stats: { frame: 300, drop: 0, fpsNum: 30, speedNum: 1.0, bitrateKbps: 2500 },
+    targetFps: 30,
+    targetBitrateKbps: 2500,
+    rtmpErrors: [{ destinationId: "youtube", destinationName: "YouTube Live", reason: "Connection refused" }],
+    activeDestinations,
+    now
+  });
+  assert.equal(failed.level, "poor");
+  assert.equal(failed.label, "RTMP Failed");
+  assert.equal(failed.bars, 0);
+  assert.equal(failed.destinations[0].status, "failed");
+  assert.equal(failed.destinations[1].status, "live");
 });
 
 test("parseRtmpFailure detects tee and single-output RTMP errors and redacts stream keys", () => {

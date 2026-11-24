@@ -816,10 +816,17 @@ function connectControl() {
       handleMobileCamSignal(msg);
     } else if (msg.type === "stats") {
       const st = msg.stats;
-      const parts = [st.fps ? `${st.fps} fps` : "", st.bitrate || ""].filter(Boolean);
+      if (state) {
+        state.stats = st;
+        if (msg.health) state.health = msg.health;
+      }
+      renderStreamHealth(msg.health || state?.health);
+      const parts = [
+        st.bitrateKbps ? `${Number(st.bitrateKbps).toLocaleString()} kb/s` : (st.bitrate || ""),
+        st.fps ? `${st.fps} fps` : ""
+      ].filter(Boolean);
       const rtmpErrs = state?.rtmpErrors || [];
       if (parts.length) {
-        $("signalStats").textContent = parts.join(" · ");
         if (rtmpErrs.length) {
           const last = rtmpErrs[rtmpErrs.length - 1];
           $("encoderLog").textContent = `⚠ ${last.destinationName} failed (${last.reason}) · ${parts.join(" · ")}`;
@@ -2015,6 +2022,156 @@ async function toggleLive(mode) {
   }
 }
 
+function fmtKbps(n) {
+  if (!Number.isFinite(n) || n <= 0) return "—";
+  return `${Math.round(n).toLocaleString()} kb/s`;
+}
+
+function renderStreamHealth(health) {
+  const isLive = Boolean(state?.streaming);
+  const isRec = Boolean(state?.recording);
+  const active = isLive || isRec;
+  const targetKbps = Number(health?.targetBitrateKbps || config?.bitrateKbps || 2500);
+  const targetFps = Number(health?.targetFps || config?.fps || 30);
+  const h = active && health
+    ? health
+    : {
+        level: "idle",
+        label: "Standby",
+        bars: 0,
+        bitrateKbps: null,
+        targetBitrateKbps: targetKbps,
+        fps: null,
+        targetFps,
+        speed: null,
+        droppedFrames: 0,
+        totalFrames: 0,
+        dropPct: 0,
+        droppedChunks: 0,
+        congested: false,
+        bitrateHistory: [],
+        destinations: []
+      };
+
+  const barsEl = $("healthBars");
+  if (barsEl) {
+    barsEl.dataset.level = h.level;
+    barsEl.dataset.bars = String(h.bars ?? 0);
+  }
+
+  // Topbar telemetry readout
+  const sigEl = $("signalStats");
+  if (sigEl) {
+    if (!active) {
+      sigEl.textContent = `${config?.resolution || "720p"} · ${targetFps}fps`;
+    } else if (h.level === "poor" && h.label === "RTMP Failed") {
+      sigEl.textContent = h.bitrateKbps ? `RTMP Failed · ${fmtKbps(h.bitrateKbps)}` : "RTMP Failed";
+    } else {
+      const parts = [
+        h.bitrateKbps ? fmtKbps(h.bitrateKbps) : h.label,
+        h.fps !== null ? `${Math.round(h.fps)} fps` : ""
+      ].filter(Boolean);
+      if (h.droppedFrames > 0 || h.dropPct >= 1) parts.push(`${h.dropPct.toFixed(1)}% drop`);
+      sigEl.textContent = parts.join(" · ");
+    }
+  }
+
+  // Output status card Health row
+  const cardEl = $("healthCardValue");
+  if (cardEl) {
+    cardEl.dataset.level = h.level;
+    if (!active) {
+      cardEl.textContent = "Standby";
+    } else {
+      const summary = [
+        h.label,
+        h.bitrateKbps ? fmtKbps(h.bitrateKbps) : "",
+        h.droppedFrames > 0 ? `${h.dropPct.toFixed(1)}% drop` : ""
+      ].filter(Boolean).join(" · ");
+      cardEl.textContent = summary;
+    }
+  }
+
+  // Popover details
+  const badgeEl = $("hpBadge");
+  if (badgeEl) {
+    badgeEl.dataset.level = h.level;
+    badgeEl.textContent = h.label;
+  }
+  const brNow = $("hpBitrateNow");
+  if (brNow) brNow.textContent = active ? fmtKbps(h.bitrateKbps) : "—";
+  const brTarget = $("hpBitrateTarget");
+  if (brTarget) brTarget.textContent = `Target ${fmtKbps(targetKbps)}`;
+
+  const spark = $("hpSparkline");
+  if (spark) {
+    const hist = h.bitrateHistory || [];
+    const padded = Array(Math.max(0, 24 - hist.length)).fill(0).concat(hist.slice(-24));
+    const maxVal = Math.max(targetKbps * 1.25, ...padded, 1);
+    spark.innerHTML = padded.map((v) => {
+      if (!v) return `<span class="hp-spark-bar" style="height:2px"></span>`;
+      const pct = Math.max(10, Math.min(100, Math.round((v / maxVal) * 100)));
+      const ratio = v / targetKbps;
+      const cls = ratio < 0.45 ? "poor" : ratio < 0.72 ? "fair" : "good";
+      return `<span class="hp-spark-bar ${cls}" style="height:${pct}%"></span>`;
+    }).join("");
+  }
+
+  const dropEl = $("hpDropped");
+  if (dropEl) {
+    const txt = `${h.droppedFrames} (${h.dropPct.toFixed(1)}%)${h.droppedChunks ? ` +${h.droppedChunks} net` : ""}`;
+    dropEl.textContent = active ? txt : "0 (0.0%)";
+    dropEl.className = "hp-v" + (active ? (h.dropPct >= 5 || h.droppedChunks >= 3 ? " bad" : h.dropPct >= 1 || h.droppedChunks > 0 ? " warn" : " ok") : "");
+  }
+  const fpsEl = $("hpFps");
+  if (fpsEl) {
+    fpsEl.textContent = active && h.fps !== null ? `${h.fps.toFixed(1)} / ${targetFps} fps` : "—";
+    fpsEl.className = "hp-v" + (active && h.fps !== null ? (h.fps < targetFps * 0.78 ? " warn" : " ok") : "");
+  }
+  const speedEl = $("hpSpeed");
+  if (speedEl) {
+    speedEl.textContent = active && h.speed !== null ? `${h.speed.toFixed(2)}x` : "—";
+    speedEl.className = "hp-v" + (active && h.speed !== null ? (h.speed < 0.75 ? " bad" : h.speed < 0.92 ? " warn" : " ok") : "");
+  }
+  const connEl = $("hpConn");
+  if (connEl) {
+    connEl.textContent = !active ? "Standby" : h.congested ? "Congested" : h.label;
+    connEl.className = "hp-v" + (!active ? "" : h.level === "poor" ? " bad" : h.level === "fair" ? " warn" : h.level === "good" ? " ok" : "");
+  }
+
+  const destsEl = $("hpDestinations");
+  if (destsEl) {
+    if (!active || !h.destinations.length) {
+      const armed = getArmedDestinations();
+      const rows = armed.map((d) => `
+        <div class="hp-dest-row">
+          <span class="hp-dest-name"><span class="hp-dest-dot"></span>${esc(d.name)}</span>
+          <span class="hp-dest-status">Ready</span>
+        </div>
+      `);
+      if (config?.recordLocal) {
+        rows.push(`
+          <div class="hp-dest-row">
+            <span class="hp-dest-name"><span class="hp-dest-dot"></span>Local Recording</span>
+            <span class="hp-dest-status">Armed (${esc((config.recordFormat || "mp4").toUpperCase())})</span>
+          </div>
+        `);
+      }
+      destsEl.innerHTML = rows.length ? rows.join("") : `<div class="hp-dest-row"><span class="hp-dest-name">No outputs configured</span><span class="hp-dest-status">—</span></div>`;
+    } else {
+      destsEl.innerHTML = h.destinations.map((d) => {
+        const label = d.status === "failed" ? (d.reason || "Failed") : d.status === "live" ? "Connected" : "Connecting…";
+        return `
+          <div class="hp-dest-row" title="${esc(d.name + ": " + label)}">
+            <span class="hp-dest-name"><span class="hp-dest-dot ${esc(d.status)}"></span>${esc(d.name)}</span>
+            <span class="hp-dest-status ${esc(d.status)}">${esc(label)}</span>
+          </div>
+        `;
+      }).join("");
+    }
+  }
+}
+
 // ==================== RENDER UI ====================
 function renderState() {
   if (!state || !config) return;
@@ -2041,10 +2198,10 @@ function renderState() {
 
   if (!isLive && !isRec) {
     const spec = `${config.resolution || "720p"} · ${config.fps || 30}fps`;
-    $("signalStats").textContent = spec;
     $("pgmSpecTag").textContent = spec;
     $("encoderLog").textContent = (config.encoder === "libx264" || platform !== "darwin") ? "x264 H.264" : "VideoToolbox H.264";
   }
+  renderStreamHealth(state.health);
 
   $("pgmUnit").classList.toggle("is-live", isLive);
   const pgmScene = getSceneById(state.activeScene);
@@ -3247,8 +3404,23 @@ function closeAddSourceModal() {
 function closeMenus() {
   $("studioMenu").classList.remove("open");
   $("studioMenuBtn").setAttribute("aria-expanded", "false");
+  $("healthPopover")?.classList.remove("open");
+  $("healthTriggerBtn")?.setAttribute("aria-expanded", "false");
   stageEditor.hideContextMenu();
 }
+
+$("healthTriggerBtn").onclick = (e) => {
+  e.stopPropagation();
+  const pop = $("healthPopover");
+  const wasOpen = pop.classList.contains("open");
+  closeMenus();
+  if (!wasOpen) {
+    renderStreamHealth(state?.health);
+    pop.classList.add("open");
+    $("healthTriggerBtn").setAttribute("aria-expanded", "true");
+  }
+};
+$("healthPopover").onclick = (e) => e.stopPropagation();
 
 $("studioMenuBtn").onclick = (e) => {
   e.stopPropagation();

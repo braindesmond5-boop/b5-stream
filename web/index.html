@@ -79,7 +79,47 @@
           <span id="recBadge" class="tally-pill rec" hidden><span class="tally-dot"></span>Rec</span>
           <span id="timerText" class="timecode">00:00:00</span>
           <span class="telemetry-sep"></span>
-          <span id="signalStats" class="signal-specs">720p · 30fps</span>
+          <div class="health-wrap">
+            <button id="healthTriggerBtn" class="health-trigger" type="button" aria-haspopup="true" aria-expanded="false" title="Stream Health &amp; Connection Stats">
+              <span id="healthBars" class="signal-bars" data-level="idle" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span id="signalStats" class="signal-specs">720p · 30fps</span>
+            </button>
+            <div id="healthPopover" class="health-popover" role="dialog" aria-label="Stream Health">
+              <div class="hp-head">
+                <span class="hp-title">Stream Health</span>
+                <span id="hpBadge" class="hp-badge" data-level="idle">Standby</span>
+              </div>
+              <div class="hp-spark-wrap">
+                <div id="hpSparkline" class="hp-sparkline" aria-hidden="true"></div>
+                <div class="hp-spark-meta">
+                  <span id="hpBitrateNow">—</span>
+                  <span id="hpBitrateTarget" class="hp-muted">Target 2,500 kb/s</span>
+                </div>
+              </div>
+              <div class="hp-grid">
+                <div class="hp-metric">
+                  <span class="hp-k">Dropped Frames</span>
+                  <span id="hpDropped" class="hp-v">0 (0.0%)</span>
+                </div>
+                <div class="hp-metric">
+                  <span class="hp-k">Frame Rate</span>
+                  <span id="hpFps" class="hp-v">—</span>
+                </div>
+                <div class="hp-metric">
+                  <span class="hp-k">Encoder Speed</span>
+                  <span id="hpSpeed" class="hp-v">—</span>
+                </div>
+                <div class="hp-metric">
+                  <span class="hp-k">Connection</span>
+                  <span id="hpConn" class="hp-v">Standby</span>
+                </div>
+              </div>
+              <div class="hp-dests-wrap">
+                <span class="hp-k">Active Outputs</span>
+                <div id="hpDestinations" class="hp-dests"></div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -430,6 +470,10 @@
           </div>
 
           <div class="output-status-card">
+            <div class="osc-row">
+              <span class="osc-k">Health</span>
+              <span id="healthCardValue" class="osc-v health-val" data-level="idle">Standby</span>
+            </div>
             <div class="osc-row">
               <span class="osc-k">Destination</span>
               <span id="transportTarget" class="osc-v">No RTMP key</span>
