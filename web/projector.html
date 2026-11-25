@@ -34,20 +34,31 @@
 </head>
 <body>
   <canvas id="projCanvas" width="1280" height="720"></canvas>
-  <div id="waiting" class="waiting">Waiting for B5 Stream Program feed… (Press F for Fullscreen)</div>
+  <div id="waiting" class="waiting">Waiting for B5 Stream feed… (Press F for Fullscreen · Esc to Close)</div>
   <div class="hud">
     <button id="fsBtn">Fullscreen (F)</button>
+    <button id="closeBtn">Close (Esc)</button>
   </div>
   <script>
+    const params = new URLSearchParams(location.search);
+    const feed = params.get("feed") === "preview" ? "preview" : "program";
+    const isFullscreenMode = params.get("mode") === "fullscreen";
+    document.title = feed === "preview" ? "B5 Stream — Preview Projector" : "B5 Stream — Program Projector";
+
     const canvas = document.getElementById("projCanvas");
     const ctx = canvas.getContext("2d", { alpha: false });
     const waiting = document.getElementById("waiting");
     const ch = new BroadcastChannel("b5-stream-projector");
 
+    if (isFullscreenMode && window.__B5_NATIVE__) {
+      document.getElementById("fsBtn").style.display = "none";
+    }
+
     let decoding = false;
     ch.onmessage = (ev) => {
       const msg = ev.data;
       if (!msg || msg.type !== "frame" || decoding) return;
+      if ((msg.feed || "program") !== feed) return;
       if (msg.w && msg.h && (canvas.width !== msg.w || canvas.height !== msg.h)) {
         canvas.width = msg.w;
         canvas.height = msg.h;
@@ -62,16 +73,29 @@
       img.onerror = () => { decoding = false; };
       img.src = msg.dataUrl;
     };
-    ch.postMessage({ type: "projector-hello" });
-    setInterval(() => ch.postMessage({ type: "projector-ping" }), 2000);
+    ch.postMessage({ type: "projector-hello", feed });
+    setInterval(() => ch.postMessage({ type: "projector-ping", feed }), 2000);
 
+    const closeProjector = () => {
+      if (window.webkit?.messageHandlers?.b5Native) {
+        window.webkit.messageHandlers.b5Native.postMessage({ action: "closeProjector", feed, reqId: "" });
+      } else {
+        window.close();
+      }
+    };
     const toggleFs = () => {
       if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
       else document.exitFullscreen().catch(() => {});
     };
     document.getElementById("fsBtn").onclick = toggleFs;
+    document.getElementById("closeBtn").onclick = closeProjector;
     window.addEventListener("keydown", (e) => {
-      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "f") toggleFs();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeProjector();
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "f") {
+        toggleFs();
+      }
     });
   </script>
 </body>

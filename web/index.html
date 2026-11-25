@@ -55,6 +55,13 @@
               <span>Saved Recordings</span>
             </button>
             <div class="menu-sep"></div>
+            <button class="menu-item" data-menu="check-updates" role="menuitem">
+              <span>Check for Updates</span>
+            </button>
+            <button class="menu-item" data-menu="reload-ui" role="menuitem">
+              <span>Reload Studio UI</span><kbd>⌘R</kbd>
+            </button>
+            <div class="menu-sep"></div>
             <button class="menu-item" data-menu="help" role="menuitem">
               <span>Pro Setup Guide &amp; Help</span><kbd>F1</kbd>
             </button>
@@ -139,6 +146,11 @@
             <rect x="11" y="4" width="7" height="12" rx="1.2"/>
           </svg>
           <span>Studio Mode</span>
+        </button>
+
+        <button id="updatePillBtn" class="update-pill" title="Check for Updates &amp; Reload Studio">
+          <span class="update-pill-dot" aria-hidden="true"></span>
+          <span id="updatePillLabel">Updates</span>
         </button>
 
         <button id="helpBtn" class="tb-btn icon-only bordered" title="Pro Setup Guide &amp; Help (F1)" aria-label="Pro Setup Guide &amp; Help">

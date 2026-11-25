@@ -23,6 +23,7 @@ export class StageEditor {
     onCommitTransform,
     onOpenProps,
     onContextAction,
+    onMonitorContextMenu,
     onDropFiles
   }) {
     this.getScene = getScene;
@@ -34,6 +35,7 @@ export class StageEditor {
     this.onCommitTransform = onCommitTransform;
     this.onOpenProps = onOpenProps;
     this.onContextAction = onContextAction;
+    this.onMonitorContextMenu = onMonitorContextMenu || null;
     this.onDropFiles = onDropFiles;
 
     this.hostFrame = null;
@@ -230,6 +232,7 @@ export class StageEditor {
   _onContextMenu(e) {
     if (!this.hostFrame) return;
     e.preventDefault();
+    e.stopPropagation();
     const rect = this.hostFrame.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const nx = (e.clientX - rect.left) / rect.width;
@@ -237,11 +240,18 @@ export class StageEditor {
     const hit = this._hitTest(nx, ny);
     const scene = this.getScene();
     const sources = getSceneSources(scene);
-    const targetSrc = hit?.src || sources.find((s) => s.id === this.getSelectedSourceId());
+    const targetSrc = hit?.src || sources.find((s) => s.id === this.getSelectedSourceId()) || null;
+    if (targetSrc) {
+      this.onSelectSource(targetSrc.id);
+      this._ctxSourceId = targetSrc.id;
+    }
+    if (this.onMonitorContextMenu) {
+      this.hideContextMenu();
+      const feed = this.hostFrame.id === "pvwFrame" ? "preview" : "program";
+      this.onMonitorContextMenu(e, { feed, targetSrc });
+      return;
+    }
     if (!targetSrc) return;
-
-    this.onSelectSource(targetSrc.id);
-    this._ctxSourceId = targetSrc.id;
     const lockLabel = this.contextMenu.querySelector("#ctxLockLabel");
     if (lockLabel) lockLabel.textContent = targetSrc.locked ? "Unlock Source" : "Lock Source";
 

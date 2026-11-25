@@ -492,11 +492,21 @@ private final class NativeAudioCapture: NSObject, AVCaptureAudioDataOutputSample
     }
 }
 
+// MARK: - Borderless Fullscreen Projector Window (allows Esc key events)
+
+private final class ProjectorWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
 // MARK: - AppDelegate
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     var window: NSWindow!
     var web: WKWebView!
+    let sharedProcessPool = WKProcessPool()
+    var projectorWindows: [String: NSWindow] = [:]
+    var projectorWebViews: [String: WKWebView] = [:]
     var serverProc: Process?
     var navRetries = 0
     private var bootGeneration: UInt64 = 0
@@ -516,6 +526,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func applicationDidFinishLaunching(_ notification: Notification) {
         enableVirtualAndMuxedDevices()
         let config = WKWebViewConfiguration()
+        config.processPool = sharedProcessPool
         config.websiteDataStore = .default()
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name: "b5Native")
@@ -566,8 +577,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             self, selector: #selector(handleDeviceHotPlug),
             name: .AVCaptureDeviceWasDisconnected, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleScreensChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil
+        )
 
         startServerThenLoad()
+    }
+
+    @objc private func handleScreensChanged() {
+        DispatchQueue.main.async { [weak self] in
+            self?.web?.callAsyncJavaScript(
+                "if (window.__b5ScreensChanged) window.__b5ScreensChanged();",
+                arguments: [:],
+                in: nil,
+                in: .page,
+                completionHandler: nil
+            )
+        }
     }
 
     @objc private func handleDeviceHotPlug() {
@@ -586,6 +613,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func applicationWillTerminate(_ notification: Notification) {
         stopAllCaptures()
+        closeProjectorWindow(feed: "all")
         if let proc = serverProc, proc.isRunning {
             proc.terminate()
             let deadline = Date().addingTimeInterval(1.2)
@@ -674,6 +702,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         case "stopAllCaptures":
             stopAllCaptures()
             resolveJsRequest(reqId: reqId, payload: ["ok": true])
+
+        case "reloadUI":
+            stopAllCaptures()
+            DispatchQueue.main.async { [weak self] in
+                self?.web?.reloadFromOrigin()
+            }
+            resolveJsRequest(reqId: reqId, payload: ["ok": true])
+
+        case "restartEngineAndReload":
+            stopAllCaptures()
+            resolveJsRequest(reqId: reqId, payload: ["ok": true])
+            restartServerAndReload()
+
+        case "listScreens":
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                let screensPayload = self.collectOutputScreens()
+                self.resolveJsRequest(reqId: reqId, payload: screensPayload)
+            }
+
+        case "openProjector":
+            let feed = (body["feed"] as? String) == "preview" ? "preview" : "program"
+            let mode = (body["mode"] as? String) == "fullscreen" ? "fullscreen" : "windowed"
+            let displayId = UInt32((body["displayId"] as? NSNumber)?.uint32Value ?? 0)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                let info = self.openProjectorWindow(feed: feed, mode: mode, displayId: displayId)
+                self.resolveJsRequest(reqId: reqId, payload: info)
+            }
+
+        case "closeProjector":
+            let feed = (body["feed"] as? String) ?? "all"
+            DispatchQueue.main.async { [weak self] in
+                self?.closeProjectorWindow(feed: feed)
+                self?.resolveJsRequest(reqId: reqId, payload: ["ok": true])
+            }
 
         default:
             resolveJsRequest(reqId: reqId, payload: ["error": "Unknown action: \(action)"])
@@ -1025,6 +1089,149 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         for m in mics { m.stop() }
     }
 
+    // MARK: - Native Multi-Monitor Fullscreen & Windowed Projectors
+
+    private func screenDisplayId(_ screen: NSScreen) -> UInt32 {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+    }
+
+    private func collectOutputScreens() -> [String: Any] {
+        let mainId = NSScreen.main.map { screenDisplayId($0) } ?? 0
+        let screens = NSScreen.screens.enumerated().map { (idx, screen) -> [String: Any] in
+            let did = screenDisplayId(screen)
+            let scale = screen.backingScaleFactor
+            let pxW = Int(round(screen.frame.width * scale))
+            let pxH = Int(round(screen.frame.height * scale))
+            var name = screen.localizedName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.isEmpty { name = idx == 0 ? "Primary Display" : "External Display \(idx + 1)" }
+            let isBuiltIn = CGDisplayIsBuiltin(CGDirectDisplayID(did)) != 0
+            return [
+                "index": idx,
+                "id": did,
+                "name": name,
+                "width": Int(screen.frame.width),
+                "height": Int(screen.frame.height),
+                "pixelWidth": pxW,
+                "pixelHeight": pxH,
+                "isMain": did == mainId,
+                "isPrimary": idx == 0,
+                "isExternal": !isBuiltIn
+            ]
+        }
+        return [
+            "screens": screens,
+            "activeProjectors": Array(projectorWindows.keys)
+        ]
+    }
+
+    private func openProjectorWindow(feed: String, mode: String, displayId: UInt32) -> [String: Any] {
+        closeProjectorWindow(feed: feed)
+
+        let cfg = WKWebViewConfiguration()
+        cfg.processPool = sharedProcessPool
+        cfg.websiteDataStore = .default()
+        cfg.mediaTypesRequiringUserActionForPlayback = []
+        cfg.userContentController.add(self, name: "b5Native")
+        cfg.userContentController.addUserScript(WKUserScript(
+            source: "window.__B5_NATIVE__ = true; window.__B5_PROJECTOR__ = true;",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
+
+        let projWeb = WKWebView(frame: .zero, configuration: cfg)
+        projWeb.navigationDelegate = self
+        projWeb.uiDelegate = self
+        projWeb.setValue(false, forKey: "drawsBackground")
+
+        let allScreens = NSScreen.screens
+        var targetScreen: NSScreen? = nil
+        if displayId != 0 {
+            targetScreen = allScreens.first(where: { screenDisplayId($0) == displayId })
+        }
+        if targetScreen == nil {
+            targetScreen = allScreens.first(where: { CGDisplayIsBuiltin(CGDirectDisplayID(screenDisplayId($0))) == 0 })
+                ?? (allScreens.count > 1 ? allScreens[1] : NSScreen.main)
+        }
+
+        let win: NSWindow
+        if mode == "fullscreen", let screen = targetScreen {
+            let fsWin = ProjectorWindow(
+                contentRect: screen.frame,
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            fsWin.setFrame(screen.frame, display: true)
+            fsWin.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 1)
+            fsWin.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            fsWin.backgroundColor = .black
+            fsWin.isOpaque = true
+            fsWin.hasShadow = false
+            fsWin.isReleasedWhenClosed = false
+            win = fsWin
+        } else {
+            let wWin = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 1280, height: 720),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                backing: .buffered,
+                defer: false
+            )
+            wWin.title = feed == "preview" ? "B5 Stream — Preview Projector" : "B5 Stream — Program Projector"
+            wWin.appearance = NSAppearance(named: .darkAqua)
+            wWin.backgroundColor = .black
+            wWin.isReleasedWhenClosed = false
+            if let screen = targetScreen {
+                let sf = screen.visibleFrame
+                let x = sf.origin.x + (sf.width - 1280) / 2
+                let y = sf.origin.y + (sf.height - 720) / 2
+                wWin.setFrameOrigin(NSPoint(x: max(sf.origin.x, x), y: max(sf.origin.y, y)))
+            } else {
+                wWin.center()
+            }
+            win = wWin
+        }
+
+        win.delegate = self
+        win.contentView = projWeb
+        projectorWindows[feed] = win
+        projectorWebViews[feed] = projWeb
+
+        if let url = URL(string: "http://localhost:\(port)/projector?feed=\(feed)&mode=\(mode)") {
+            projWeb.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+        }
+        win.makeKeyAndOrderFront(nil)
+
+        let screenName = targetScreen?.localizedName ?? "Display"
+        return ["ok": true, "feed": feed, "mode": mode, "screenName": screenName]
+    }
+
+    private func closeProjectorWindow(feed: String) {
+        if feed == "all" {
+            let wins = Array(projectorWindows.values)
+            projectorWindows.removeAll()
+            projectorWebViews.removeAll()
+            for w in wins {
+                w.delegate = nil
+                w.close()
+            }
+            return
+        }
+        if let w = projectorWindows.removeValue(forKey: feed) {
+            projectorWebViews.removeValue(forKey: feed)
+            w.delegate = nil
+            w.close()
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closedWin = notification.object as? NSWindow else { return }
+        for (feed, win) in projectorWindows where win === closedWin {
+            projectorWindows.removeValue(forKey: feed)
+            projectorWebViews.removeValue(forKey: feed)
+            break
+        }
+    }
+
     // MARK: - WKWebView Delegates & Local Engine Boot
 
     @available(macOS 12.0, *)
@@ -1098,6 +1305,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         DispatchQueue.main.async {
             let req = URLRequest(url: studioURL, cachePolicy: .reloadIgnoringLocalCacheData)
             self.web.load(req)
+        }
+    }
+
+    func restartServerAndReload() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            if let proc = self.serverProc, proc.isRunning {
+                proc.terminate()
+                let deadline = Date().addingTimeInterval(1.5)
+                while proc.isRunning && Date() < deadline {
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+            }
+            self.serverProc = nil
+            DispatchQueue.main.async {
+                self.startServerThenLoad()
+            }
         }
     }
 

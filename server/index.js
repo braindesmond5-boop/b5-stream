@@ -2,6 +2,7 @@
 import http from "node:http";
 import https from "node:https";
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,10 +18,47 @@ import { keepAwake } from "./awake.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WEB_DIR = fs.realpathSync(path.join(ROOT, "web"));
+const SERVER_DIR = fs.realpathSync(path.join(ROOT, "server"));
 const DATA_DIR = path.join(ROOT, "data");
 const ASSETS_DIR = path.join(DATA_DIR, "assets");
 const PORT = Number(process.env.B5_STREAM_PORT || 4355);
 const HTTPS_PORT = Number(process.env.B5_STREAM_HTTPS_PORT || (PORT + 1));
+
+let APP_VERSION = "0.1.0";
+try {
+  APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version || APP_VERSION;
+} catch { /* fallback */ }
+
+const UPDATE_WATCH_EXTS = new Set([".html", ".css", ".js", ".mjs", ".svg", ".json"]);
+
+function computeDirHash(dir) {
+  const hash = crypto.createHash("sha1");
+  try {
+    const entries = fs.readdirSync(dir).sort();
+    for (const name of entries) {
+      if (name.startsWith(".")) continue;
+      if (!UPDATE_WATCH_EXTS.has(path.extname(name).toLowerCase())) continue;
+      try {
+        const st = fs.statSync(path.join(dir, name));
+        if (st.isFile()) hash.update(`${name}:${st.size}:${Math.floor(st.mtimeMs)}\n`);
+      } catch { /* file may be mid-replace */ }
+    }
+  } catch { /* ignore */ }
+  return hash.digest("hex").slice(0, 12);
+}
+
+const BOOT_SERVER_HASH = computeDirHash(SERVER_DIR);
+function getUpdateSnapshot() {
+  const webHash = computeDirHash(WEB_DIR);
+  const serverHash = computeDirHash(SERVER_DIR);
+  return {
+    version: APP_VERSION,
+    webHash,
+    serverHash,
+    serverChanged: serverHash !== BOOT_SERVER_HASH,
+    checkedAt: Date.now()
+  };
+}
 
 fs.mkdirSync(ASSETS_DIR, { recursive: true });
 const REAL_ASSETS_DIR = fs.realpathSync(ASSETS_DIR);
@@ -661,6 +699,11 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, dir });
     }
 
+    if (pathname === "/api/updates" && req.method === "GET") {
+      if (!requireLocalAdmin()) return;
+      return sendJson(res, 200, getUpdateSnapshot());
+    }
+
     if (pathname === "/api/recordings" && req.method === "GET") {
       if (!requireLocalAdmin()) return;
       const dir = validateRecordingsDir(store.config.recordingsDir);
@@ -721,11 +764,13 @@ function broadcastControlConfig(cfg) {
 
 wssControl.on("connection", (ws, req) => {
   ws._isLocal = isLoopbackReq(req);
+  const updateSnap = ws._isLocal ? getUpdateSnapshot() : null;
   ws.send(JSON.stringify({
     type: "init",
     config: sanitizeConfigForClient(store.config, ws._isLocal),
     state: liveState,
-    replay: replayBuf.getStatus()
+    replay: replayBuf.getStatus(),
+    ...(updateSnap ? { update: updateSnap } : {})
   }));
   ws.on("message", (raw) => {
     try {
@@ -826,6 +871,36 @@ server.listen(PORT, () => {
   if (remotes.length) console.log(`Volunteer Remote: ${remotes[0]}`);
 });
 
+// Live update watcher — notifies local Studio clients immediately when web/ or server/ files change
+const updateWatchers = [];
+let updateDebounce = null;
+let lastBroadcastSig = "";
+function scheduleUpdateBroadcast(changedFile) {
+  if (updateDebounce) clearTimeout(updateDebounce);
+  updateDebounce = setTimeout(() => {
+    updateDebounce = null;
+    const snap = getUpdateSnapshot();
+    const sig = `${snap.webHash}:${snap.serverHash}`;
+    if (sig === lastBroadcastSig) return;
+    lastBroadcastSig = sig;
+    const payload = JSON.stringify({ type: "update-available", ...snap, changedFile: changedFile || "" });
+    for (const client of wssControl.clients) {
+      if (client._isLocal && client.readyState === 1) client.send(payload);
+    }
+  }, 450);
+}
+for (const dir of [WEB_DIR, SERVER_DIR]) {
+  try {
+    const w = fs.watch(dir, (_event, filename) => {
+      if (!filename || filename.startsWith(".")) return;
+      if (!UPDATE_WATCH_EXTS.has(path.extname(String(filename)).toLowerCase())) return;
+      scheduleUpdateBroadcast(String(filename));
+    });
+    w.on("error", () => {});
+    updateWatchers.push(w);
+  } catch { /* fs.watch unsupported in some environments; manual Check for Updates still works */ }
+}
+
 // Graceful shutdown — ensures FFmpeg, Netcams, Replay exports, and caffeinate are never orphaned
 let shuttingDown = false;
 function shutdown() {
@@ -834,6 +909,8 @@ function shutdown() {
   manualStopRequested = true;
   cancelPendingReconnect();
   clearInterval(countdownTimer);
+  if (updateDebounce) clearTimeout(updateDebounce);
+  for (const w of updateWatchers) { try { w.close(); } catch { /* ignore */ } }
   runner.stop();
   netcams.stopAll();
   replayBuf.stopAll();

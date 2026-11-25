@@ -156,6 +156,9 @@ window.addEventListener("keydown", unlockAudioOnGesture, { passive: true });
 window.__b5DevicesChanged = () => {
   refreshDevices({ quiet: true }).then(() => toast("Hardware device change detected", "info", 1800));
 };
+window.__b5ScreensChanged = () => {
+  toast("Display / HDMI change detected — right-click Program or Preview to project", "info", 3800);
+};
 
 if (navigator.mediaDevices?.addEventListener) {
   navigator.mediaDevices.addEventListener("devicechange", () => {
@@ -447,14 +450,20 @@ function maybeStopMediaRecorder() {
   stopMediaRecorder();
 }
 
-function pushProjectorFrame() {
-  if (!projectorChannel || !programCanvas || programCanvas.width <= 0) return;
+let lastProjectorPingByFeed = { program: 0, preview: 0 };
+
+function pushProjectorFrame(feed = "program") {
+  const srcCanvas = feed === "preview" && studioMode && previewCanvas && previewCanvas.width > 0
+    ? previewCanvas
+    : programCanvas;
+  if (!projectorChannel || !srcCanvas || srcCanvas.width <= 0) return;
   try {
     projectorChannel.postMessage({
       type: "frame",
-      w: programCanvas.width,
-      h: programCanvas.height,
-      dataUrl: programCanvas.toDataURL("image/jpeg", 0.8)
+      feed,
+      w: srcCanvas.width,
+      h: srcCanvas.height,
+      dataUrl: srcCanvas.toDataURL("image/jpeg", 0.82)
     });
   } catch { /* ignore */ }
 }
@@ -465,18 +474,166 @@ function initProjectorBridge() {
   projectorChannel.onmessage = (ev) => {
     const msg = ev.data;
     if (msg?.type === "projector-hello" || msg?.type === "projector-ping") {
+      const feed = msg.feed === "preview" ? "preview" : "program";
+      lastProjectorPingByFeed[feed] = Date.now();
       lastProjectorPingAt = Date.now();
-      pushProjectorFrame();
+      pushProjectorFrame(feed);
     }
   };
   setInterval(() => {
-    if (Date.now() - lastProjectorPingAt < 6000) pushProjectorFrame();
+    const now = Date.now();
+    if (now - lastProjectorPingByFeed.program < 6000) pushProjectorFrame("program");
+    if (now - lastProjectorPingByFeed.preview < 6000) pushProjectorFrame("preview");
   }, 55);
 }
 
-function openProjectorWindow() {
-  window.open("/projector", "b5-stream-projector", "width=1280,height=720");
-  toast("Opened 2nd-Monitor Program Projector (press F for Fullscreen)", "info", 2800);
+async function openProjectorWindow(opts = {}) {
+  const feed = opts?.feed === "preview" ? "preview" : "program";
+  const mode = opts?.mode === "fullscreen" ? "fullscreen" : "windowed";
+  const displayId = Number(opts?.displayId || 0);
+  const feedLabel = feed === "preview" ? "Preview" : "Program";
+
+  if (nativeBridge.isAvailable()) {
+    lastProjectorPingByFeed[feed] = Date.now();
+    const res = await nativeBridge.call("openProjector", { feed, mode, displayId });
+    if (res?.ok) {
+      const where = mode === "fullscreen"
+        ? `fullscreen on ${res.screenName || "Display"} (press Esc to close)`
+        : "in a window (press F for Fullscreen)";
+      toast(`Projecting ${feedLabel} ${where}`, "success", 3400);
+      return;
+    }
+  }
+  window.open(`/projector?feed=${feed}&mode=${mode}`, `b5-stream-projector-${feed}`, "width=1280,height=720");
+  toast(`Opened ${feedLabel} Projector (press F for Fullscreen)`, "info", 2800);
+}
+
+async function closeProjectorWindow(feed = "program") {
+  if (nativeBridge.isAvailable()) {
+    await nativeBridge.call("closeProjector", { feed });
+    toast(`Closed ${feed === "preview" ? "Preview" : "Program"} Projector`, "info", 2000);
+  }
+}
+
+// OBS / PRISM Live-style right-click monitor context menu (Fullscreen Display Projector + Source Transform)
+let monitorCtxMenuEl = null;
+function closeMonitorContextMenu() {
+  if (monitorCtxMenuEl) {
+    monitorCtxMenuEl.classList.remove("open");
+    monitorCtxMenuEl.innerHTML = "";
+  }
+}
+
+async function openMonitorContextMenu(e, { feed = "program", targetSrc = null } = {}) {
+  e.preventDefault();
+  closeMenus();
+  stageEditor.hideContextMenu();
+
+  if (!monitorCtxMenuEl) {
+    monitorCtxMenuEl = document.createElement("div");
+    monitorCtxMenuEl.className = "monitor-ctx-menu";
+    monitorCtxMenuEl.setAttribute("role", "menu");
+    document.body.appendChild(monitorCtxMenuEl);
+    document.addEventListener("pointerdown", (ev) => {
+      if (monitorCtxMenuEl && !monitorCtxMenuEl.contains(ev.target)) closeMonitorContextMenu();
+    });
+    window.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") closeMonitorContextMenu();
+    });
+  }
+
+  const feedLabel = feed === "preview" ? "Preview" : "Program";
+  let screens = [];
+  let activeProjectors = [];
+  if (nativeBridge.isAvailable()) {
+    const info = await nativeBridge.call("listScreens", {}, 2500);
+    if (info?.screens) screens = info.screens;
+    if (Array.isArray(info?.activeProjectors)) activeProjectors = info.activeProjectors;
+  }
+
+  const hasActiveFeedProj = activeProjectors.includes(feed);
+  const screenButtonsHtml = screens.length
+    ? screens.map((s, idx) => {
+        const badge = s.isExternal ? `<span class="ctx-screen-badge">EXT / HDMI</span>` : "";
+        const dims = `${s.width}×${s.height}`;
+        return `
+          <button class="menu-item" data-mctx="fs-proj" data-display-id="${esc(String(s.id || 0))}" role="menuitem">
+            <span class="ctx-screen-left">${badge}<span>Display ${idx + 1}: ${esc(s.name)}</span></span>
+            <span class="ctx-screen-meta">${esc(dims)}</span>
+          </button>
+        `;
+      }).join("")
+    : `
+        <button class="menu-item" data-mctx="fs-proj" data-display-id="0" role="menuitem">
+          <span>Fullscreen Projector (${feedLabel})</span>
+        </button>
+      `;
+
+  const singleScreenHint = screens.length === 1
+    ? `<div class="ctx-empty-hint">Plug in an HDMI display or projector to see external outputs here</div>`
+    : "";
+
+  const sourceSectionHtml = targetSrc
+    ? `
+      <div class="menu-sep"></div>
+      <div class="ctx-section-title">Source · ${esc(targetSrc.name)}</div>
+      <button class="menu-item" data-mctx="src-props" role="menuitem"><span>Properties…</span></button>
+      <button class="menu-item" data-mctx="src-front" role="menuitem"><span>Bring to Front</span></button>
+      <button class="menu-item" data-mctx="src-up" role="menuitem"><span>Move Up</span></button>
+      <button class="menu-item" data-mctx="src-down" role="menuitem"><span>Move Down</span></button>
+      <button class="menu-item" data-mctx="src-back" role="menuitem"><span>Send to Back</span></button>
+      <div class="menu-sep"></div>
+      <button class="menu-item" data-mctx="src-fit" role="menuitem"><span>Fit to Screen</span></button>
+      <button class="menu-item" data-mctx="src-stretch" role="menuitem"><span>Stretch to Screen</span></button>
+      <button class="menu-item" data-mctx="src-center" role="menuitem"><span>Center on Canvas</span></button>
+      <button class="menu-item" data-mctx="src-fliph" role="menuitem"><span>Flip Horizontal</span></button>
+      <button class="menu-item" data-mctx="src-flipv" role="menuitem"><span>Flip Vertical</span></button>
+      <button class="menu-item" data-mctx="src-reset" role="menuitem"><span>Reset Transform &amp; Crop</span></button>
+      <div class="menu-sep"></div>
+      <button class="menu-item" data-mctx="src-lock" role="menuitem"><span>${targetSrc.locked ? "Unlock Source" : "Lock Source"}</span></button>
+      <button class="menu-item" data-mctx="src-delete" role="menuitem"><span style="color:#f87171">Remove Source</span></button>
+    `
+    : `
+      <div class="menu-sep"></div>
+      <button class="menu-item" data-mctx="toggle-guides" role="menuitem"><span>${showGuides ? "Hide Safe Area Guides" : "Show Safe Area Guides"}</span><kbd>G</kbd></button>
+      <button class="menu-item" data-mctx="toggle-studio" role="menuitem"><span>${studioMode ? "Exit Studio Mode" : "Enter Studio Mode"}</span><kbd>S</kbd></button>
+    `;
+
+  monitorCtxMenuEl.innerHTML = `
+    <div class="ctx-section-title">Fullscreen Projector (${feedLabel})</div>
+    ${screenButtonsHtml}
+    ${singleScreenHint}
+    <div class="menu-sep"></div>
+    <button class="menu-item" data-mctx="win-proj" role="menuitem"><span>Windowed Projector (${feedLabel})</span></button>
+    ${hasActiveFeedProj ? `<button class="menu-item" data-mctx="close-proj" role="menuitem"><span style="color:#f87171">Close ${feedLabel} Projector</span></button>` : ""}
+    ${sourceSectionHtml}
+  `;
+
+  monitorCtxMenuEl.querySelectorAll("[data-mctx]").forEach((btn) => {
+    btn.onclick = (ev) => {
+      ev.stopPropagation();
+      const act = btn.dataset.mctx;
+      const dispId = Number(btn.dataset.displayId || 0);
+      closeMonitorContextMenu();
+      if (act === "fs-proj") openProjectorWindow({ feed, mode: "fullscreen", displayId: dispId });
+      else if (act === "win-proj") openProjectorWindow({ feed, mode: "windowed" });
+      else if (act === "close-proj") closeProjectorWindow(feed);
+      else if (act === "toggle-guides") setGuides(!showGuides);
+      else if (act === "toggle-studio") setStudioMode(!studioMode);
+      else if (targetSrc && act.startsWith("src-")) {
+        const sub = act.slice(4);
+        if (sub === "props") sourceProps.open(getFocusedSceneId(), targetSrc.id, "source");
+        else handleSourceTransformAction(sub, targetSrc.id);
+      }
+    };
+  });
+
+  monitorCtxMenuEl.classList.add("open");
+  const rect = monitorCtxMenuEl.getBoundingClientRect();
+  const mw = Math.max(248, rect.width || 260);
+  const mh = Math.min(window.innerHeight - 20, rect.height || 360);
+  monitorCtxMenuEl.style.left = `${Math.max(8, Math.min(window.innerWidth - mw - 8, e.clientX))}px`;
+  monitorCtxMenuEl.style.top = `${Math.max(8, Math.min(window.innerHeight - mh - 8, e.clientY))}px`;
 }
 
 // ==================== INSPECTORS & STAGE EDITOR ====================
@@ -584,6 +741,7 @@ const stageEditor = new StageEditor({
     if (sc && srcId) sourceProps.open(sc.id, srcId, "source");
   },
   onContextAction: (action, srcId) => handleSourceTransformAction(action, srcId),
+  onMonitorContextMenu: (e, info) => openMonitorContextMenu(e, info),
   onDropFiles: (files) => handleDroppedFiles(files)
 });
 
@@ -846,6 +1004,98 @@ function setEngineConnected(ok) {
   $("engineDot").innerHTML = `<span class="signal-dot ${ok ? "on" : "err"}"></span>${ok ? "Ready" : "Offline"}`;
 }
 
+let loadedWebHash = null;
+let lastNotifiedUpdateSig = "";
+let pendingUpdateState = { available: false, serverChanged: false, version: "" };
+
+function syncUpdatePill() {
+  const btn = $("updatePillBtn");
+  const lbl = $("updatePillLabel");
+  if (!btn) return;
+  btn.classList.toggle("has-update", Boolean(pendingUpdateState.available));
+  if (lbl) {
+    lbl.textContent = pendingUpdateState.available
+      ? (pendingUpdateState.serverChanged ? "Restart & Update" : "Update Ready")
+      : "Updates";
+  }
+  btn.title = pendingUpdateState.available
+    ? (pendingUpdateState.serverChanged
+      ? "Server & UI update ready — click to restart engine and reload without closing the app"
+      : "New UI update ready — click to reload without closing the app")
+    : "Check for Updates";
+}
+
+function handleUpdateSnapshot(snap, { silent = false } = {}) {
+  if (!snap || !snap.webHash) return;
+  if (loadedWebHash === null) {
+    loadedWebHash = snap.webHash;
+    if (snap.serverChanged) {
+      pendingUpdateState = { available: true, serverChanged: true, version: snap.version || "" };
+      syncUpdatePill();
+    }
+    return;
+  }
+  const webChanged = snap.webHash !== loadedWebHash;
+  const serverChanged = Boolean(snap.serverChanged);
+  if (webChanged || serverChanged) {
+    pendingUpdateState = {
+      available: true,
+      serverChanged: pendingUpdateState.serverChanged || serverChanged,
+      version: snap.version || ""
+    };
+    syncUpdatePill();
+    const sig = `${snap.webHash}:${serverChanged}`;
+    if (!silent && sig !== lastNotifiedUpdateSig) {
+      lastNotifiedUpdateSig = sig;
+      toast(
+        serverChanged
+          ? "Engine & UI update ready — click Restart & Update in the top bar"
+          : "Studio update ready — click Update Ready in the top bar",
+        "info",
+        6000
+      );
+    }
+  }
+}
+
+async function checkForUpdates() {
+  try {
+    const res = await fetch("/api/updates", { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const snap = await res.json();
+    const hasUpdate = (loadedWebHash !== null && snap.webHash !== loadedWebHash) || Boolean(snap.serverChanged);
+    handleUpdateSnapshot(snap, { silent: true });
+    if (hasUpdate) {
+      const msg = snap.serverChanged
+        ? "Server & UI updates are ready. Restart local engine and apply now?"
+        : "New Studio UI updates are ready. Reload and apply now?";
+      if (confirm(msg)) {
+        applyStudioUpdate({ restartServer: Boolean(snap.serverChanged) });
+      }
+    } else {
+      toast(`B5 Stream v${snap.version || "0.1.0"} is up to date`, "success", 3200);
+    }
+  } catch (err) {
+    toast(`Could not check for updates: ${err?.message || "engine offline"}`, "error", 4000);
+  }
+}
+
+function applyStudioUpdate({ restartServer = false } = {}) {
+  if (state?.streaming || state?.recording) {
+    const ok = confirm("You are currently live or recording. Applying the update will briefly interrupt the session. Continue?");
+    if (!ok) return;
+  }
+  const nativeBridge = window.webkit?.messageHandlers?.b5Native;
+  if (nativeBridge) {
+    nativeBridge.postMessage({
+      action: restartServer ? "restartEngineAndReload" : "reloadUI",
+      reqId: ""
+    });
+  } else {
+    location.reload();
+  }
+}
+
 function connectControl() {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   controlWs = new WebSocket(`${proto}//${location.host}/ws/control`);
@@ -853,6 +1103,7 @@ function connectControl() {
   controlWs.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === "init" || msg.type === "config") {
+      if (msg.type === "init" && msg.update) handleUpdateSnapshot(msg.update);
       // Do not clobber active local gizmo drags or in-flight debounced slider edits with server echo
       if (msg.type === "config" && (isDraggingStage || saveDebounceTimer !== null)) return;
       if (msg.config) config = msg.config;
@@ -937,6 +1188,8 @@ function connectControl() {
       renderState();
       if (msg.recordFile) toast(`Recording saved: ${msg.recordFile}`, "success", 5500);
       else if (msg.code && msg.code !== 0) toast(`Stream ended unexpectedly (code ${msg.code})`, "error");
+    } else if (msg.type === "update-available") {
+      handleUpdateSnapshot(msg);
     }
   };
   controlWs.onclose = () => {
@@ -3758,11 +4011,40 @@ document.querySelectorAll("[data-menu]").forEach((item) => {
     else if (act === "dsp") dspInspector.open("mic");
     else if (act === "channels") openSettingsDrawer("channels");
     else if (act === "recordings") openSettingsDrawer("recordings");
+    else if (act === "check-updates") checkForUpdates();
+    else if (act === "reload-ui") applyStudioUpdate({ restartServer: pendingUpdateState.serverChanged });
     else if (act === "help") helpGuide.open("quickstart");
     else if (act === "shortcuts") $("shortcutsBackdrop").hidden = false;
   };
 });
 
+if ($("updatePillBtn")) {
+  $("updatePillBtn").onclick = () => {
+    if (pendingUpdateState.available) {
+      applyStudioUpdate({ restartServer: pendingUpdateState.serverChanged });
+    } else {
+      checkForUpdates();
+    }
+  };
+}
+if ($("pgmUnit")) {
+  $("pgmUnit").addEventListener("contextmenu", (e) => {
+    if (e.defaultPrevented) return;
+    openMonitorContextMenu(e, { feed: "program", targetSrc: null });
+  });
+}
+if ($("pvwUnit")) {
+  $("pvwUnit").addEventListener("contextmenu", (e) => {
+    if (e.defaultPrevented) return;
+    openMonitorContextMenu(e, { feed: "preview", targetSrc: null });
+  });
+}
+window.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "r") {
+    e.preventDefault();
+    applyStudioUpdate({ restartServer: pendingUpdateState.serverChanged });
+  }
+});
 if ($("helpBtn")) $("helpBtn").onclick = () => { closeMenus(); helpGuide.open("quickstart"); };
 
 // Sources footer bar (automatically acts on selected source, or first source if none explicitly selected)
