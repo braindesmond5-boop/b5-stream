@@ -51,17 +51,27 @@ export const IDLE_ANIMS = {
 };
 
 export const TEXT_TEMPLATES = {
-  "lower-third":    { label: "Broadcast Lower-Third",     accent: "#ef4444", cat: "broadcast" },
-  "church-speaker": { label: "Speaker / Guest Nameplate", accent: "#f59e0b", cat: "church" },
-  "kinetic-split":  { label: "Kinetic Split-Line Title",  accent: "#3b82f6", cat: "kinetic" },
-  "social-pill":    { label: "Social Handle / CTA Pill",  accent: "#38bdf8", cat: "social" },
-  "breaking-banner":{ label: "Announcement / News Bar",   accent: "#ef4444", cat: "broadcast" },
-  "glass-title":    { label: "Cinematic Center Slate",    accent: "#e4e4e7", cat: "broadcast" },
-  "quote-card":     { label: "Scripture / Quote Card",    accent: "#f59e0b", cat: "church" },
-  "worship-lyrics": { label: "Worship / Subtitle Band",   accent: "#f59e0b", cat: "church" },
-  "live-bug":       { label: "Corner Live / Topic Bug",   accent: "#ef4444", cat: "broadcast" },
-  "caption-pill":   { label: "Dynamic Caption Pill",      accent: "#22c55e", cat: "kinetic" },
-  ...EXTRA_TEXT_TEMPLATES
+  // === Fullscreen 16:9 Animated Church Motion Slides (Continuous 60fps Motion Backgrounds) ===
+  "pro-welcome-ivory":      { label: "Welcome · Ivory Silk & Gold Rays", accent: "#c59b43", cat: "welcome", fullscreen: true, sampleHeadline: "Welcome to Church", sampleSubline: "Sunday Worship Service · We're Glad You're Here", sampleBadge: "WELCOME" },
+  "pro-welcome-white":      { label: "Welcome · Pure White Silk Waves",  accent: "#2563eb", cat: "welcome", fullscreen: true, sampleHeadline: "Welcome to Sunday Service", sampleSubline: "Worship · Word · Fellowship", sampleBadge: "WELCOME" },
+  "pro-welcome-royal":      { label: "Welcome · Royal Cathedral Beams",  accent: "#eab308", cat: "welcome", fullscreen: true, sampleHeadline: "Welcome to Church", sampleSubline: "Experience God's Presence Today", sampleBadge: "SUNDAY LIVE" },
+  "pro-welcome-sunlight":   { label: "Welcome · Golden Sunrise Rays",    accent: "#d97706", cat: "welcome", fullscreen: true, sampleHeadline: "You Are Welcome Here", sampleSubline: "Sunday Celebration Service", sampleBadge: "WELCOME HOME" },
+  "pro-worship-aurora":     { label: "Worship · Aurora Motion Slide",    accent: "#8b5cf6", cat: "church",  fullscreen: true, sampleHeadline: "Service Starting Soon", sampleSubline: "Prepare Your Heart for Worship", sampleBadge: "LIVE WORSHIP" },
+  "pro-giving-card":        { label: "Tithes & Offering Motion Slide",   accent: "#059669", cat: "church",  fullscreen: true, sampleHeadline: "Tithes & Offering", sampleSubline: "Mobile Money / Bank Transfer · Thank You for Giving", sampleBadge: "GIVING" },
+  "pro-cathedral-serif":    { label: "Sermon Title · Cathedral Cinema",  accent: "#d4a853", cat: "church",  fullscreen: true, sampleHeadline: "Walking in Grace", sampleSubline: "Sunday Sermon Series", sampleBadge: "THE WORD" },
+  "pro-ivory-scripture":    { label: "Scripture · Ivory Sunbeam Slide",  accent: "#b8892d", cat: "church",  fullscreen: true, sampleHeadline: "The Lord is my shepherd; I shall not want.", sampleSubline: "Psalm 23:1 · KJV", sampleBadge: "SCRIPTURE" },
+
+  // === Pro Broadcast Lower-Third Overlays (Light, Clean & TV Grade) ===
+  "pro-white-minimal":      { label: "Pure White Broadcast Lower",       accent: "#2563eb", cat: "light",     sampleHeadline: "Pastor David Mensah", sampleSubline: "Guest Minister · Sunday Service", sampleBadge: "SPEAKER" },
+  "pro-frosted-light":      { label: "Frosted White Glass Pill",         accent: "#0ea5e9", cat: "light",     sampleHeadline: "Sunday Worship Live", sampleSubline: "Grace Sanctuary · Accra", sampleBadge: "LIVE" },
+  "pro-editorial-paper":    { label: "Editorial White Split Tag",        accent: "#d97706", cat: "light",     sampleHeadline: "Praise & Worship Session", sampleSubline: "Sanctuary Choir & Band", sampleBadge: "WORSHIP" },
+  "pro-sanctuary":          { label: "Sanctuary Editorial Lower",        accent: "#d4a853", cat: "church",    sampleHeadline: "Pastor David Mensah", sampleSubline: "Senior Pastor · Sunday Worship Service", sampleBadge: "SPEAKER" },
+  "pro-scripture-editorial":{ label: "Dark Editorial Scripture Lower",   accent: "#d4a853", cat: "church",    sampleHeadline: "For with God nothing shall be impossible.", sampleSubline: "Luke 1:37 · KJV", sampleBadge: "SCRIPTURE" },
+  "pro-tv-slash":           { label: "Broadcast TV Kinetic Slash",       accent: "#e11d48", cat: "broadcast", sampleHeadline: "Pastor David Mensah", sampleSubline: "Live Sunday Broadcast", sampleBadge: "LIVE" },
+  "pro-conference-split":   { label: "Conference Duotone Split",         accent: "#f59e0b", cat: "broadcast", sampleHeadline: "Annual Faith Convention", sampleSubline: "Day 1 · Evening Session", sampleBadge: "CONFERENCE" },
+  "pro-live-desk":          { label: "Live Desk Broadcast Bar",          accent: "#ef4444", cat: "broadcast", sampleHeadline: "Sunday Service Live", sampleSubline: "Streaming Worldwide", sampleBadge: "LIVE" },
+  "pro-apple-glass":        { label: "Keynote Frosted Ribbon",           accent: "#3b82f6", cat: "minimal",   sampleHeadline: "Pastor David Mensah", sampleSubline: "Sunday Worship Service", sampleBadge: "SPEAKER" },
+  "pro-kinetic-underline":  { label: "Minimal Matte Underline",          accent: "#d4a853", cat: "minimal",   sampleHeadline: "Welcome to Church", sampleSubline: "Sunday Morning Service", sampleBadge: "WELCOME" }
 };
 
 export const CLOCK_STYLES = {
@@ -114,7 +124,7 @@ function hexToRgba(hex, alpha = 1) {
 }
 
 // Draw a soft diagonal specular glass sheen across a clipped panel shape
-function drawSheenSweep(ctx, x, y, w, h, now, periodMs = 5600, sweepDurMs = 950, intensity = 0.14) {
+function drawSheenSweep(ctx, x, y, w, h, now, periodMs = 3400, sweepDurMs = 900, intensity = 0.22) {
   if (!now || w <= 0 || h <= 0) return;
   const cycle = now % periodMs;
   if (cycle > sweepDurMs) return;
@@ -128,6 +138,148 @@ function drawSheenSweep(ctx, x, y, w, h, now, periodMs = 5600, sweepDurMs = 950,
   g.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = g;
   ctx.fillRect(x, y, w, h);
+  ctx.restore();
+}
+
+// === Continuous 60fps Motion Graphics Primitives (Church Motion Graphics / ProPresenter style) ===
+
+function drawFlowingSilkWaves(ctx, x, y, w, h, now, colors) {
+  const t = (now || 0) * 0.00075;
+  ctx.save();
+  colors.forEach((col, i) => {
+    const phaseOff = i * 1.65;
+    const baseY = y + h * (0.30 + i * 0.17);
+    const amp1 = h * (0.14 + i * 0.035);
+    const amp2 = h * (0.10 + i * 0.025);
+    const thickness = h * (0.28 + i * 0.06);
+
+    ctx.beginPath();
+    ctx.moveTo(x - 10, baseY + Math.sin(t + phaseOff) * amp1);
+    ctx.bezierCurveTo(
+      x + w * 0.30, baseY - Math.cos(t * 1.15 + phaseOff) * amp1,
+      x + w * 0.68, baseY + Math.sin(t * 0.92 + phaseOff + 1.2) * amp2,
+      x + w + 10, baseY + Math.cos(t * 0.8 + phaseOff) * amp1 * 0.8
+    );
+    ctx.lineTo(x + w + 10, baseY + thickness + Math.sin(t * 0.7 + phaseOff) * amp2);
+    ctx.bezierCurveTo(
+      x + w * 0.66, baseY + thickness + Math.cos(t * 1.05 + phaseOff) * amp1 * 0.8,
+      x + w * 0.32, baseY + thickness - Math.sin(t * 0.95 + phaseOff) * amp2,
+      x - 10, baseY + thickness
+    );
+    ctx.closePath();
+
+    const g = ctx.createLinearGradient(x, baseY - amp1, x + w, baseY + thickness);
+    g.addColorStop(0, "rgba(255,255,255,0)");
+    g.addColorStop(0.35, col);
+    g.addColorStop(0.70, col);
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+function drawFloatingBokeh(ctx, x, y, w, h, now, colorHex, count = 22, maxAlpha = 0.42) {
+  const t = (now || 0) * 0.001;
+  ctx.save();
+  for (let i = 0; i < count; i++) {
+    const seed = (i + 1) * 137.508;
+    const speed = 0.032 + ((i * 19) % 10) * 0.0065;
+    const prog = ((t * speed + (seed % 1)) % 1 + 1) % 1;
+    const px = x + (((seed * 0.618) % 1) * w) + Math.sin(t * (0.75 + (i % 4) * 0.25) + seed) * (w * 0.04);
+    const py = y + h * (1.08 - prog * 1.18);
+    const radius = Math.max(2.5, Math.min(w, h) * (0.010 + ((i * 7) % 9) * 0.005));
+    const fadeEdge = Math.sin(prog * Math.PI);
+    const twinkle = 0.60 + 0.40 * Math.sin(t * (2.0 + (i % 5) * 0.5) + seed);
+    const alpha = maxAlpha * fadeEdge * twinkle;
+    if (alpha <= 0.01) continue;
+
+    const grad = ctx.createRadialGradient(px, py, 0, px, py, radius * 2.2);
+    grad.addColorStop(0, hexToRgba(colorHex, alpha));
+    grad.addColorStop(0.45, hexToRgba(colorHex, alpha * 0.42));
+    grad.addColorStop(1, hexToRgba(colorHex, 0));
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(px, py, radius * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawCathedralLightRays(ctx, x, y, w, h, now, colorHex, intensity = 0.18) {
+  const t = (now || 0) * 0.0006;
+  ctx.save();
+  const originX = x + w * (0.5 + Math.sin(t * 0.85) * 0.16);
+  const originY = y - h * 0.18;
+  for (let i = 0; i < 6; i++) {
+    const angle = -0.68 + i * 0.27 + Math.sin(t + i * 1.1) * 0.11;
+    const spread = 0.085 + (i % 2) * 0.035;
+    const rayLen = Math.hypot(w, h) * 1.25;
+    const pulse = (0.55 + 0.45 * Math.sin(t * 1.9 + i * 1.4)) * intensity;
+
+    const x1 = originX + Math.sin(angle - spread) * rayLen;
+    const y1 = originY + Math.cos(angle - spread) * rayLen;
+    const x2 = originX + Math.sin(angle + spread) * rayLen;
+    const y2 = originY + Math.cos(angle + spread) * rayLen;
+
+    const grad = ctx.createLinearGradient(originX, originY, (x1 + x2) / 2, (y1 + y2) / 2);
+    grad.addColorStop(0, hexToRgba(colorHex, pulse));
+    grad.addColorStop(0.55, hexToRgba(colorHex, pulse * 0.35));
+    grad.addColorStop(1, hexToRgba(colorHex, 0));
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(originX, originY);
+    ctx.lineTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// Subtle animated architectural geometric rings for fullscreen church slides (eliminates empty edge space)
+function drawAmbientLightRings(ctx, x, y, w, h, now, colorHex, alpha = 0.14) {
+  const t = (now || 0) * 0.00045;
+  const cx = x + w * 0.5;
+  const cy = y + h * 0.5;
+  const baseR = Math.min(w, h) * 0.42;
+  ctx.save();
+  for (let i = 0; i < 3; i++) {
+    const r = baseR * (0.85 + i * 0.32 + Math.sin(t + i * 1.4) * 0.04);
+    ctx.strokeStyle = hexToRgba(colorHex, alpha * (1 - i * 0.25));
+    ctx.lineWidth = Math.max(1, (1.4 - i * 0.3));
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Compute tight, proportional lower-third width so overlays hug their text instead of stretching into empty boxes
+function measureOverlayWidth(ctx, w, hSize, sSize, headline, subline, extraPad) {
+  ctx.save();
+  ctx.font = `800 ${hSize}px ${SANS}`;
+  const hw = ctx.measureText(headline || "").width;
+  ctx.font = `600 ${sSize}px ${SANS}`;
+  const sw = subline ? ctx.measureText(subline).width : 0;
+  ctx.restore();
+  return Math.min(w, Math.max(w * 0.44, Math.max(hw, sw) + extraPad));
+}
+
+function drawAnimatedShimmerRule(ctx, rx, ry, rw, rh, now, baseColor) {
+  if (rw <= 0 || rh <= 0) return;
+  ctx.save();
+  ctx.fillStyle = baseColor;
+  ctx.fillRect(rx, ry, rw, rh);
+  const prog = ((now || 0) % 2200) / 2200;
+  const gleamX = rx - rw * 0.25 + prog * (rw * 1.5);
+  const g = ctx.createLinearGradient(gleamX - rw * 0.20, ry, gleamX + rw * 0.20, ry);
+  g.addColorStop(0, "rgba(255,255,255,0)");
+  g.addColorStop(0.5, "rgba(255,255,255,0.88)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(rx, ry, rw, rh);
   ctx.restore();
 }
 
@@ -428,7 +580,8 @@ function sliceTypewriter(str, elapsedMs, delayMs, charPerSec = 34) {
 
 // ==================== 10 BROADCAST ANIMATED TEXT TEMPLATES ====================
 export function renderTextTemplate(ctx, x, y, w, h, s, src, now, animStartAt) {
-  const style = src.templateStyle || "lower-third";
+  const requestedStyle = src.templateStyle || "pro-sanctuary";
+  const style = TEXT_TEMPLATES[requestedStyle] ? requestedStyle : "pro-sanctuary";
   const rawHeadline = String(src.headline ?? "Pastor David Mensah");
   const rawSubline = String(src.subline ?? "Sunday Worship Service · Grace Sanctuary");
   const rawBadge = String(src.badge ?? "SPEAKER").toUpperCase();
@@ -445,13 +598,1091 @@ export function renderTextTemplate(ctx, x, y, w, h, s, src, now, animStartAt) {
     const headline = isTypewriter ? sliceTypewriter(rawHeadline, rawElapsed, 120, 32) : rawHeadline;
     const subline = isTypewriter ? sliceTypewriter(rawSubline, rawElapsed, 120 + rawHeadline.length * 26, 40) : rawSubline;
 
-    // Choreographed phase helpers
+    // Smooth, unmissable broadcast choreography phases (1.15s total reveal)
     const isChoreo = animMode === "choreographed" || animMode === "letter-cascade";
-    const pBar   = isChoreo ? phase(el, 0,   280, easeOutExpo) : 1;
-    const pPanel = isChoreo ? phase(el, 90,  380, easeOutExpo) : 1;
-    const pBadge = isChoreo ? phase(el, 160, 320, easeOutBack) : 1;
-    const pHead  = isChoreo ? phase(el, 200, 400, easeOutQuint) : 1;
-    const pSub   = isChoreo ? phase(el, 320, 400, easeOutQuint) : 1;
+    const pBar   = isChoreo ? phase(el, 0,   440, easeOutExpo) : 1;
+    const pPanel = isChoreo ? phase(el, 110, 560, easeOutExpo) : 1;
+    const pBadge = isChoreo ? phase(el, 220, 460, easeOutBack) : 1;
+    const pHead  = isChoreo ? phase(el, 290, 620, easeOutQuint) : 1;
+    const pSub   = isChoreo ? phase(el, 480, 620, easeOutQuint) : 1;
+
+    // ==================== PRO STUDIO FULLSCREEN 16:9 MOTION SLIDES ====================
+    if (style === "pro-welcome-ivory") {
+      // Fullscreen 16:9 Ivory Silk Waves, Sweeping Gold Sunbeams & Floating Gold Bokeh
+      c.save();
+      c.globalAlpha *= pPanel;
+      const ivory = c.createLinearGradient(x, y, x + w, y + h);
+      ivory.addColorStop(0, `rgba(254, 252, 247, ${Math.min(1, bgOpacity + 0.12)})`);
+      ivory.addColorStop(0.5, `rgba(249, 243, 230, ${Math.min(1, bgOpacity + 0.12)})`);
+      ivory.addColorStop(1, `rgba(239, 228, 205, ${Math.min(1, bgOpacity + 0.12)})`);
+      c.fillStyle = ivory;
+      c.fillRect(x, y, w, h);
+
+      c.beginPath();
+      c.rect(x, y, w, h);
+      c.clip();
+
+      // Continuous living motion: silk waves + sweeping sunbeams + geometric rings + rising gold bokeh
+      drawFlowingSilkWaves(c, x, y, w, h, now, [
+        hexToRgba(accent, 0.14),
+        "rgba(255, 255, 255, 0.55)",
+        hexToRgba(accent, 0.10)
+      ]);
+      drawCathedralLightRays(c, x, y, w, h, now, accent, 0.16);
+      drawAmbientLightRings(c, x, y, w, h, now, accent, 0.15);
+      drawFloatingBokeh(c, x, y, w, h, now, accent, 20, 0.36);
+
+      // Refined inset brushed-gold architectural frame
+      const m1 = Math.max(10, Math.min(w, h) * 0.045);
+      const m2 = m1 + Math.max(4, 5 * s);
+      c.strokeStyle = hexToRgba(accent, 0.62 * pBar);
+      c.lineWidth = Math.max(1.2, 1.8 * s);
+      c.strokeRect(x + m1, y + m1, w - m1 * 2, h - m1 * 2);
+      c.strokeStyle = hexToRgba(accent, 0.25 * pBar);
+      c.lineWidth = Math.max(0.8, s);
+      c.strokeRect(x + m2, y + m2, w - m2 * 2, h - m2 * 2);
+
+      const cx = x + w / 2;
+      const maxTW = w * 0.84;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+
+      const kSize = Math.max(10, h * 0.036);
+      const kickerY = y + h * 0.30;
+      const kickerTxt = (rawBadge || "WELCOME").split("").join("\u2009");
+      c.font = `700 ${kSize}px ${SANS}`;
+      const kW = Math.min(maxTW * 0.5, c.measureText(kickerTxt).width);
+      const ruleW = w * 0.14 * pBar;
+      drawAnimatedShimmerRule(c, cx - kW / 2 - w * 0.02 - ruleW, kickerY - 1, ruleW, Math.max(1.5, h * 0.003), now, hexToRgba(accent, 0.85));
+      drawAnimatedShimmerRule(c, cx + kW / 2 + w * 0.02, kickerY - 1, ruleW, Math.max(1.5, h * 0.003), now, hexToRgba(accent, 0.85));
+      c.fillStyle = accent;
+      c.fillText(kickerTxt, cx, kickerY, maxTW);
+
+      const hSize = Math.max(20, h * 0.175);
+      c.font = `700 ${hSize}px ${SERIF}`;
+      c.fillStyle = "#18181b";
+      drawMaskedText(c, headline, cx, y + h * (subline ? 0.49 : 0.53), maxTW, pHead, hSize * 0.65, hSize * 0.72);
+
+      if (subline) {
+        const divW = w * 0.28 * pBar;
+        drawAnimatedShimmerRule(c, cx - divW / 2, y + h * 0.625, divW, Math.max(2, h * 0.004), now, hexToRgba(accent, 0.85));
+        const sSize = Math.max(11, h * 0.052);
+        c.font = `600 ${sSize}px ${SANS}`;
+        c.fillStyle = "#57534e";
+        drawMaskedText(c, subline, cx, y + h * 0.71, maxTW, pSub, sSize * 0.65, sSize * 0.72);
+      }
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-welcome-white") {
+      // Fullscreen 16:9 Pure White with Flowing Cobalt/Pearl Silk Waves, Rings & Floating Bokeh
+      c.save();
+      c.globalAlpha *= pPanel;
+      const bg = c.createLinearGradient(x, y, x + w, y + h);
+      bg.addColorStop(0, `rgba(255, 255, 255, ${Math.min(1, bgOpacity + 0.12)})`);
+      bg.addColorStop(1, `rgba(235, 242, 252, ${Math.min(1, bgOpacity + 0.12)})`);
+      c.fillStyle = bg;
+      c.fillRect(x, y, w, h);
+
+      c.beginPath();
+      c.rect(x, y, w, h);
+      c.clip();
+
+      drawFlowingSilkWaves(c, x, y, w, h, now, [
+        hexToRgba(accent, 0.13),
+        hexToRgba(accent, 0.08),
+        "rgba(255, 255, 255, 0.72)"
+      ]);
+      drawAmbientLightRings(c, x, y, w, h, now, accent, 0.12);
+      drawFloatingBokeh(c, x, y, w, h, now, accent, 18, 0.28);
+
+      const stripeW = Math.max(8, w * 0.01);
+      drawAnimatedShimmerRule(c, x, y + (h - h * pBar) / 2, stripeW, h * pBar, now, accent);
+
+      const tx = x + w * 0.08;
+      const maxTW = w * 0.84;
+      c.textAlign = "left";
+      c.textBaseline = "middle";
+
+      const bSize = Math.max(10, h * 0.038);
+      c.font = `800 ${bSize}px ${SANS}`;
+      c.fillStyle = accent;
+      c.fillText((rawBadge || "WELCOME").split("").join("\u200A"), tx, y + h * 0.30, maxTW);
+
+      const hSize = Math.max(20, h * 0.17);
+      c.font = `800 ${hSize}px ${SANS}`;
+      c.fillStyle = "#09090b";
+      drawMaskedText(c, headline, tx, y + h * (subline ? 0.49 : 0.53), maxTW, pHead, hSize * 0.65, hSize * 0.72);
+
+      const ruleW = w * 0.32 * pBar;
+      drawAnimatedShimmerRule(c, tx, y + h * 0.625, ruleW, Math.max(3, h * 0.006), now, accent);
+
+      if (subline) {
+        const sSize = Math.max(11, h * 0.052);
+        c.font = `500 ${sSize}px ${SANS}`;
+        c.fillStyle = "#475569";
+        drawMaskedText(c, subline, tx, y + h * 0.715, maxTW, pSub, sSize * 0.65, sSize * 0.72);
+      }
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-welcome-royal") {
+      // Fullscreen 16:9 Royal Sapphire Navy with Sweeping Cathedral Light Beams & Rising Gold Bokeh
+      c.save();
+      c.globalAlpha *= pPanel;
+      const royal = c.createLinearGradient(x, y, x + w, y + h);
+      royal.addColorStop(0, `rgba(6, 15, 38, ${Math.min(1, bgOpacity + 0.12)})`);
+      royal.addColorStop(0.5, `rgba(16, 38, 86, ${Math.min(1, bgOpacity + 0.12)})`);
+      royal.addColorStop(1, `rgba(5, 12, 30, ${Math.min(1, bgOpacity + 0.12)})`);
+      c.fillStyle = royal;
+      c.fillRect(x, y, w, h);
+
+      c.beginPath();
+      c.rect(x, y, w, h);
+      c.clip();
+
+      drawFlowingSilkWaves(c, x, y, w, h, now, [
+        "rgba(59, 130, 246, 0.18)",
+        hexToRgba(accent, 0.15),
+        "rgba(147, 197, 253, 0.10)"
+      ]);
+      drawCathedralLightRays(c, x, y, w, h, now, accent, 0.22);
+      drawAmbientLightRings(c, x, y, w, h, now, accent, 0.14);
+      drawFloatingBokeh(c, x, y, w, h, now, accent, 26, 0.54);
+
+      // Gold architectural corner brackets
+      const m = Math.max(12, Math.min(w, h) * 0.05);
+      const br = Math.min(w, h) * 0.10 * pBar;
+      c.strokeStyle = accent;
+      c.lineWidth = Math.max(2, 2.6 * s);
+      c.beginPath();
+      c.moveTo(x + m, y + m + br); c.lineTo(x + m, y + m); c.lineTo(x + m + br, y + m);
+      c.moveTo(x + w - m - br, y + m); c.lineTo(x + w - m, y + m); c.lineTo(x + w - m, y + m + br);
+      c.moveTo(x + m, y + h - m - br); c.lineTo(x + m, y + h - m); c.lineTo(x + m + br, y + h - m);
+      c.moveTo(x + w - m - br, y + h - m); c.lineTo(x + w - m, y + h - m); c.lineTo(x + w - m, y + h - m - br);
+      c.stroke();
+
+      const cx = x + w / 2;
+      const maxTW = w * 0.84;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+
+      const kSize = Math.max(10, h * 0.036);
+      c.font = `700 ${kSize}px ${SANS}`;
+      c.fillStyle = accent;
+      c.fillText((rawBadge || "SUNDAY LIVE").split("").join("\u2009"), cx, y + h * 0.30, maxTW);
+
+      const hSize = Math.max(20, h * 0.175);
+      c.font = `700 ${hSize}px ${SERIF}`;
+      c.fillStyle = "#ffffff";
+      c.shadowColor = "rgba(0,0,0,0.55)";
+      c.shadowBlur = 18 * s;
+      drawMaskedText(c, headline, cx, y + h * (subline ? 0.49 : 0.52), maxTW, pHead, hSize * 0.65, hSize * 0.72);
+      c.shadowColor = "transparent";
+
+      const ulW = w * 0.34 * pBar;
+      drawAnimatedShimmerRule(c, cx - ulW / 2, y + h * 0.62, ulW, Math.max(2.5, h * 0.0045), now, accent);
+
+      if (subline) {
+        const sSize = Math.max(11, h * 0.05);
+        c.font = `600 ${sSize}px ${SANS}`;
+        c.fillStyle = "#fde68a";
+        drawMaskedText(c, subline.toUpperCase(), cx, y + h * 0.71, maxTW, pSub, sSize * 0.65, sSize * 0.72);
+      }
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-welcome-sunlight") {
+      // Fullscreen 16:9 Golden Sunrise with Sweeping Sunbeams, Architectural Frame, Warm Silk & Rising Orbs
+      c.save();
+      c.globalAlpha *= pPanel;
+      const sun = c.createLinearGradient(x, y, x + w, y + h);
+      sun.addColorStop(0, `rgba(255, 251, 235, ${Math.min(1, bgOpacity + 0.12)})`);
+      sun.addColorStop(0.5, `rgba(254, 240, 195, ${Math.min(1, bgOpacity + 0.12)})`);
+      sun.addColorStop(1, `rgba(253, 224, 130, ${Math.min(1, bgOpacity + 0.12)})`);
+      c.fillStyle = sun;
+      c.fillRect(x, y, w, h);
+
+      c.beginPath();
+      c.rect(x, y, w, h);
+      c.clip();
+
+      drawCathedralLightRays(c, x, y, w, h, now, "#ffffff", 0.36);
+      drawFlowingSilkWaves(c, x, y, w, h, now, [
+        "rgba(255, 255, 255, 0.50)",
+        hexToRgba(accent, 0.16),
+        "rgba(254, 215, 170, 0.28)"
+      ]);
+      drawAmbientLightRings(c, x, y, w, h, now, accent, 0.14);
+      drawFloatingBokeh(c, x, y, w, h, now, "#ffffff", 24, 0.65);
+
+      // Subtle architectural warm border frame
+      const m = Math.max(10, Math.min(w, h) * 0.045);
+      c.strokeStyle = hexToRgba(accent, 0.32 * pBar);
+      c.lineWidth = Math.max(1.2, 1.5 * s);
+      c.strokeRect(x + m, y + m, w - m * 2, h - m * 2);
+
+      const cx = x + w / 2;
+      const maxTW = w * 0.84;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+
+      const bSize = Math.max(10, h * 0.036);
+      c.font = `800 ${bSize}px ${SANS}`;
+      const badgeTxt = rawBadge || "WELCOME HOME";
+      const pillH = Math.max(20, bSize * 2.15);
+      const pillW = Math.min(w * 0.5, Math.max(110, c.measureText(badgeTxt).width + bSize * 2.4));
+      const pillY = y + h * 0.30 - pillH / 2;
+      c.fillStyle = accent;
+      roundRectPath(c, cx - (pillW * pBar) / 2, pillY, pillW * pBar, pillH, pillH / 2);
+      c.fill();
+      c.fillStyle = "#ffffff";
+      c.fillText(badgeTxt, cx, pillY + pillH / 2 + 1, pillW - bSize);
+
+      const hSize = Math.max(20, h * 0.17);
+      c.font = `800 ${hSize}px ${SANS}`;
+      c.fillStyle = "#292524";
+      drawMaskedText(c, headline, cx, y + h * (subline ? 0.50 : 0.54), maxTW, pHead, hSize * 0.65, hSize * 0.72);
+
+      if (subline) {
+        const divW = w * 0.28 * pBar;
+        drawAnimatedShimmerRule(c, cx - divW / 2, y + h * 0.625, divW, Math.max(2, h * 0.004), now, hexToRgba(accent, 0.8));
+        const sSize = Math.max(11, h * 0.052);
+        c.font = `600 ${sSize}px ${SANS}`;
+        c.fillStyle = "#57534e";
+        drawMaskedText(c, subline, cx, y + h * 0.71, maxTW, pSub, sSize * 0.65, sSize * 0.72);
+      }
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-worship-aurora") {
+      // Fullscreen 16:9 Living Worship Aurora Motion Background (Violet / Indigo / Rose Silk)
+      c.save();
+      c.globalAlpha *= pPanel;
+      const bg = c.createLinearGradient(x, y, x + w, y + h);
+      bg.addColorStop(0, `rgba(15, 10, 36, ${Math.min(1, bgOpacity + 0.12)})`);
+      bg.addColorStop(0.5, `rgba(30, 18, 68, ${Math.min(1, bgOpacity + 0.12)})`);
+      bg.addColorStop(1, `rgba(12, 16, 40, ${Math.min(1, bgOpacity + 0.12)})`);
+      c.fillStyle = bg;
+      c.fillRect(x, y, w, h);
+
+      c.beginPath();
+      c.rect(x, y, w, h);
+      c.clip();
+
+      drawFlowingSilkWaves(c, x, y, w, h, now, [
+        hexToRgba(accent, 0.28),
+        "rgba(236, 72, 153, 0.18)",
+        "rgba(56, 189, 248, 0.16)"
+      ]);
+      drawCathedralLightRays(c, x, y, w, h, now, "#c4b5fd", 0.15);
+      drawFloatingBokeh(c, x, y, w, h, now, "#e9d5ff", 28, 0.55);
+
+      const cx = x + w / 2;
+      const maxTW = w * 0.82;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+
+      const bSize = Math.max(9.5, Math.min(h * 0.048, 15 * s));
+      c.font = `700 ${bSize}px ${SANS}`;
+      c.fillStyle = "#ddd6fe";
+      c.fillText((rawBadge || "LIVE WORSHIP").split("").join("\u2009"), cx, y + h * 0.30, maxTW);
+
+      const hSize = Math.max(18, Math.min(h * 0.165, 90 * s));
+      c.font = `800 ${hSize}px ${SANS}`;
+      c.fillStyle = "#ffffff";
+      c.shadowColor = "rgba(0,0,0,0.5)";
+      c.shadowBlur = 20 * s;
+      drawMaskedText(c, headline, cx, y + h * (subline ? 0.49 : 0.53), maxTW, pHead, hSize * 0.65, hSize * 0.72);
+      c.shadowColor = "transparent";
+
+      const ruleW = Math.min(w * 0.24, 210 * s) * pBar;
+      drawAnimatedShimmerRule(c, cx - ruleW / 2, y + h * 0.61, ruleW, Math.max(2, 2.5 * s), now, accent);
+
+      if (subline) {
+        const sSize = Math.max(10.5, Math.min(h * 0.055, 24 * s));
+        c.font = `500 ${sSize}px ${SANS}`;
+        c.fillStyle = "#e2e8f0";
+        drawMaskedText(c, subline, cx, y + h * 0.70, maxTW, pSub, sSize * 0.65, sSize * 0.72);
+      }
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-ivory-scripture") {
+      // Fullscreen 16:9 Ivory Sunbeam Scripture Slide (Light Motion Background)
+      c.save();
+      c.globalAlpha *= pPanel;
+      const bg = c.createLinearGradient(x, y, x + w, y + h);
+      bg.addColorStop(0, `rgba(253, 251, 246, ${Math.min(1, bgOpacity + 0.12)})`);
+      bg.addColorStop(1, `rgba(243, 236, 222, ${Math.min(1, bgOpacity + 0.12)})`);
+      c.fillStyle = bg;
+      c.fillRect(x, y, w, h);
+
+      c.beginPath();
+      c.rect(x, y, w, h);
+      c.clip();
+
+      drawCathedralLightRays(c, x, y, w, h, now, accent, 0.14);
+      drawFlowingSilkWaves(c, x, y, w, h, now, [
+        hexToRgba(accent, 0.10),
+        "rgba(255, 255, 255, 0.55)"
+      ]);
+      drawFloatingBokeh(c, x, y, w, h, now, accent, 16, 0.30);
+
+      const barW = w * 0.32 * pBar;
+      drawAnimatedShimmerRule(c, x + (w - barW) / 2, y + h * 0.18, barW, Math.max(2, 2.5 * s), now, accent);
+      drawAnimatedShimmerRule(c, x + (w - barW) / 2, y + h * 0.82, barW, Math.max(2, 2.5 * s), now, accent);
+
+      const padX = w * 0.10;
+      const maxTW = Math.max(60, w - padX * 2);
+      const qSize = Math.max(15, Math.min(h * 0.10, 48 * s));
+      c.font = `italic 600 ${qSize}px ${SERIF}`;
+      const lines = wrapLines(c, `“${headline}”`, maxTW, 3);
+      const lineH = qSize * 1.35;
+      const startY = y + (h * (subline ? 0.86 : 1.0) - lines.length * lineH) / 2 + lineH * 0.45;
+
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillStyle = "#1c1917";
+      lines.forEach((line, idx) => {
+        const lp = isChoreo ? phase(el, 220 + idx * 120, 480, easeOutQuint) : 1;
+        drawMaskedText(c, line, x + w / 2, startY + idx * lineH, maxTW, lp, qSize * 0.65, qSize * 0.72);
+      });
+
+      if (subline) {
+        const aSize = Math.max(10, Math.min(h * 0.05, 19 * s));
+        c.font = `700 ${aSize}px ${SANS}`;
+        c.fillStyle = accent;
+        drawMaskedText(c, `— ${subline.toUpperCase()}`, x + w / 2, y + h * 0.73, maxTW, pSub, aSize * 0.65, aSize * 0.72);
+      }
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-giving-card") {
+      // Fullscreen 16:9 Tithes & Offering Motion Slide (Fresh White & Flowing Emerald Silk)
+      c.save();
+      c.globalAlpha *= pPanel;
+      const bg = c.createLinearGradient(x, y, x + w, y + h);
+      bg.addColorStop(0, `rgba(255, 255, 255, ${Math.min(1, bgOpacity + 0.12)})`);
+      bg.addColorStop(1, `rgba(236, 253, 245, ${Math.min(1, bgOpacity + 0.12)})`);
+      c.fillStyle = bg;
+      c.fillRect(x, y, w, h);
+
+      c.beginPath();
+      c.rect(x, y, w, h);
+      c.clip();
+
+      drawFlowingSilkWaves(c, x, y, w, h, now, [
+        hexToRgba(accent, 0.15),
+        "rgba(167, 243, 208, 0.35)",
+        "rgba(255, 255, 255, 0.65)"
+      ]);
+      drawFloatingBokeh(c, x, y, w, h, now, accent, 18, 0.30);
+
+      const cx = x + w / 2;
+      const maxTW = w * 0.80;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+
+      const bSize = Math.max(9.5, Math.min(h * 0.048, 15 * s));
+      c.font = `800 ${bSize}px ${SANS}`;
+      const badgeTxt = rawBadge || "GIVING";
+      const pillH = Math.max(18, bSize * 2.1);
+      const pillW = Math.min(w * 0.36, Math.max(88, c.measureText(badgeTxt).width + 34 * s));
+      const pillY = y + h * 0.28 - pillH / 2;
+      c.fillStyle = accent;
+      roundRectPath(c, cx - (pillW * pBar) / 2, pillY, pillW * pBar, pillH, pillH / 2);
+      c.fill();
+      c.fillStyle = "#ffffff";
+      c.fillText(badgeTxt, cx, pillY + pillH / 2 + 0.5 * s, pillW - 14 * s);
+
+      const hSize = Math.max(18, Math.min(h * 0.16, 84 * s));
+      c.font = `800 ${hSize}px ${SANS}`;
+      c.fillStyle = "#064e3b";
+      drawMaskedText(c, headline, cx, y + h * (subline ? 0.50 : 0.54), maxTW, pHead, hSize * 0.65, hSize * 0.72);
+
+      const ruleW = Math.min(w * 0.22, 190 * s) * pBar;
+      drawAnimatedShimmerRule(c, cx - ruleW / 2, y + h * 0.61, ruleW, Math.max(2, 2.5 * s), now, accent);
+
+      if (subline) {
+        const sSize = Math.max(10.5, Math.min(h * 0.055, 24 * s));
+        c.font = `600 ${sSize}px ${SANS}`;
+        c.fillStyle = "#334155";
+        drawMaskedText(c, subline, cx, y + h * 0.70, maxTW, pSub, sSize * 0.65, sSize * 0.72);
+      }
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-white-minimal") {
+      // Auto-fitted Pure White Broadcast Lower Third with floating accent kicker pill & shimmer stripe
+      const padY = h * 0.14;
+      const boxY = y + padY;
+      const boxH = h - padY * 2;
+      const hSize = Math.max(14, Math.min(boxH * 0.36, 30 * s));
+      const sSize = Math.max(10, Math.min(boxH * 0.19, 15 * s));
+      const fitW = measureOverlayWidth(c, w, hSize, sSize, headline, subline, 66 * s);
+      const rad = Math.min(8 * s, boxH * 0.18);
+
+      c.save();
+      c.shadowColor = "rgba(0, 0, 0, 0.36)";
+      c.shadowBlur = 22 * s;
+      c.shadowOffsetY = 8 * s;
+      const curW = Math.max(12 * s, fitW * pPanel);
+      roundRectPath(c, x, boxY, curW, boxH, rad);
+      c.fillStyle = `rgba(255, 255, 255, ${Math.min(0.98, bgOpacity + 0.06)})`;
+      c.fill();
+      c.shadowColor = "transparent";
+      c.clip();
+
+      // Continuous animated shimmer accent edge on left
+      drawAnimatedShimmerRule(c, x, boxY + (boxH - boxH * pBar) / 2, Math.max(5, 5.5 * s), boxH * pBar, now, accent);
+      drawSheenSweep(c, x, boxY, fitW, boxH, now, 3600, 850, 0.28);
+
+      const tx = x + 22 * s;
+      const maxTW = Math.max(40, fitW - 40 * s);
+      c.textAlign = "left";
+      c.textBaseline = "middle";
+
+      c.font = `800 ${hSize}px ${SANS}`;
+      c.fillStyle = "#09090b";
+      drawMaskedText(c, headline, tx, boxY + boxH * (subline ? 0.38 : 0.50), maxTW, pHead, hSize * 0.65, hSize * 0.72);
+
+      if (subline) {
+        c.font = `600 ${sSize}px ${SANS}`;
+        c.fillStyle = "#52525b";
+        drawMaskedText(c, subline, tx, boxY + boxH * 0.72, maxTW, pSub, sSize * 0.65, sSize * 0.72);
+      }
+      c.restore();
+
+      // Floating crisp accent kicker tag overlapping top-left corner
+      if (rawBadge && pBadge > 0.02) {
+        c.save();
+        const bSize = Math.max(8.5, Math.min(boxH * 0.15, 11 * s));
+        c.font = `800 ${bSize}px ${SANS}`;
+        const bw = Math.min(fitW * 0.6, c.measureText(rawBadge).width + 18 * s);
+        const bh = Math.max(16 * s, bSize * 1.8);
+        c.globalAlpha *= clamp01(pBadge);
+        c.fillStyle = accent;
+        roundRectPath(c, x + 16 * s, boxY - bh * 0.52, bw, bh, 4 * s);
+        c.fill();
+        c.fillStyle = "#ffffff";
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillText(rawBadge, x + 16 * s + bw / 2, boxY - bh * 0.52 + bh / 2 + 0.5 * s, bw - 8 * s);
+        c.restore();
+      }
+      return;
+    }
+
+    if (style === "pro-frosted-light") {
+      // Auto-fitted Frosted White Glass Pill with live pulsing accent orb
+      const padY = h * 0.14;
+      const boxY = y + padY;
+      const boxH = h - padY * 2;
+      const hSize = Math.max(14, Math.min(boxH * 0.35, 29 * s));
+      const sSize = Math.max(10, Math.min(boxH * 0.19, 14.5 * s));
+      const fitW = measureOverlayWidth(c, w, hSize, sSize, headline, subline, 86 * s);
+      const rad = boxH / 2;
+
+      c.save();
+      c.globalAlpha *= pPanel;
+      c.shadowColor = "rgba(0, 0, 0, 0.28)";
+      c.shadowBlur = 20 * s;
+      c.shadowOffsetY = 6 * s;
+      roundRectPath(c, x, boxY, Math.max(boxH, fitW * pPanel), boxH, rad);
+      const glass = c.createLinearGradient(x, boxY, x, boxY + boxH);
+      glass.addColorStop(0, `rgba(255, 255, 255, ${Math.min(0.96, bgOpacity + 0.04)})`);
+      glass.addColorStop(1, `rgba(241, 245, 249, ${Math.min(0.94, bgOpacity)})`);
+      c.fillStyle = glass;
+      c.fill();
+      c.shadowColor = "transparent";
+      c.strokeStyle = "rgba(255, 255, 255, 0.95)";
+      c.lineWidth = Math.max(1, 1.4 * s);
+      c.stroke();
+      c.clip();
+
+      drawSheenSweep(c, x, boxY, fitW, boxH, now, 3400, 850, 0.32);
+
+      // Pulsing accent halo + dot
+      const pulseR = (0.88 + 0.22 * Math.sin((now || 0) / 420));
+      const dotR = Math.max(5, boxH * 0.13) * pBar;
+      c.fillStyle = hexToRgba(accent, 0.24);
+      c.beginPath();
+      c.arc(x + 26 * s, boxY + boxH / 2, dotR * 1.85 * pulseR, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = accent;
+      c.beginPath();
+      c.arc(x + 26 * s, boxY + boxH / 2, dotR, 0, Math.PI * 2);
+      c.fill();
+
+      const tx = x + 48 * s;
+      const maxTW = Math.max(40, fitW - 72 * s);
+      c.textAlign = "left";
+      c.textBaseline = "middle";
+
+      c.font = `800 ${hSize}px ${SANS}`;
+      c.fillStyle = "#0f172a";
+      drawMaskedText(c, headline, tx, boxY + boxH * (subline ? 0.38 : 0.50), maxTW, pHead, hSize * 0.65, hSize * 0.72);
+
+      if (subline) {
+        c.font = `600 ${sSize}px ${SANS}`;
+        c.fillStyle = "#475569";
+        drawMaskedText(c, subline, tx, boxY + boxH * 0.72, maxTW, pSub, sSize * 0.65, sSize * 0.72);
+      }
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-editorial-paper") {
+      // Auto-fitted Editorial White Split Tag with animated shimmer accent block
+      const padY = h * 0.12;
+      const boxY = y + padY;
+      const boxH = h - padY * 2;
+      const topH = subline ? boxH * 0.60 : boxH;
+      const botH = boxH - topH;
+      const rad = Math.min(6 * s, boxH * 0.14);
+      const bSize = Math.max(9.5, Math.min(topH * 0.32, 12.5 * s));
+      c.font = `800 ${bSize}px ${SANS}`;
+      const badgeTxt = rawBadge || "WORSHIP";
+      const leftW = Math.min(w * 0.28, Math.max(74 * s, c.measureText(badgeTxt).width + 26 * s));
+      const hSize = Math.max(14, Math.min(topH * 0.56, 28 * s));
+      const sSize = Math.max(9.5, Math.min(botH * 0.52, 14 * s));
+      const fitW = measureOverlayWidth(c, w, hSize, sSize, headline, subline, leftW + 44 * s);
+
+      c.save();
+      c.shadowColor = "rgba(0, 0, 0, 0.30)";
+      c.shadowBlur = 18 * s;
+      c.shadowOffsetY = 6 * s;
+      roundRectPath(c, x, boxY, Math.max(leftW, fitW * pPanel), boxH, rad);
+      c.fillStyle = `rgba(255, 255, 255, ${Math.min(0.98, bgOpacity + 0.06)})`;
+      c.fill();
+      c.shadowColor = "transparent";
+      c.clip();
+
+      drawAnimatedShimmerRule(c, x, boxY, leftW * pBar, topH, now, accent);
+      c.fillStyle = "#ffffff";
+      c.font = `800 ${bSize}px ${SANS}`;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillText(badgeTxt, x + leftW / 2, boxY + topH * 0.52, leftW - 12 * s);
+
+      c.font = `800 ${hSize}px ${SANS}`;
+      c.fillStyle = "#09090b";
+      c.textAlign = "left";
+      drawMaskedText(c, headline, x + leftW + 16 * s, boxY + topH * 0.52, Math.max(40, fitW - leftW - 28 * s), pHead, hSize * 0.65, hSize * 0.72);
+
+      if (subline && botH > 8) {
+        c.fillStyle = "#f1f5f9";
+        c.fillRect(x, boxY + topH, fitW, botH);
+        c.font = `600 ${sSize}px ${SANS}`;
+        c.fillStyle = "#334155";
+        drawMaskedText(c, subline, x + 16 * s, boxY + topH + botH * 0.52, fitW - 30 * s, pSub, sSize * 0.65, sSize * 0.72);
+      }
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-sanctuary") {
+      // Auto-fitted Elevation / Hillsong Editorial Lower Third with animated shimmer gold blade
+      const padY = h * 0.12;
+      const boxY = y + padY;
+      const boxH = h - padY * 2;
+      const bladeW = Math.max(3.5, 4.5 * s);
+      const bladeH = boxH * pBar;
+      const bladeY = boxY + (boxH - bladeH) / 2;
+      const hSize = Math.max(14, Math.min(boxH * 0.36, 32 * s));
+      const sSize = Math.max(10, Math.min(boxH * 0.17, 14 * s));
+      const fitW = measureOverlayWidth(c, w, hSize, sSize, headline, subline, 66 * s);
+
+      c.save();
+      const slabX = x + bladeW;
+      const slabW = Math.max(0, (fitW - bladeW) * pPanel);
+      if (slabW > 1) {
+        c.save();
+        c.beginPath();
+        c.rect(slabX, boxY, slabW, boxH);
+        c.clip();
+
+        const bg = c.createLinearGradient(slabX, boxY, slabX + fitW, boxY + boxH);
+        bg.addColorStop(0, `rgba(11, 12, 16, ${Math.min(0.96, bgOpacity)})`);
+        bg.addColorStop(1, `rgba(18, 20, 28, ${Math.min(0.92, bgOpacity * 0.92)})`);
+        c.fillStyle = bg;
+        roundRectPath(c, slabX - 4 * s, boxY, fitW - bladeW + 4 * s, boxH, 6 * s);
+        c.fill();
+
+        c.fillStyle = "rgba(255, 255, 255, 0.12)";
+        c.fillRect(slabX, boxY, fitW - bladeW, Math.max(1, s));
+        drawSheenSweep(c, slabX, boxY, fitW - bladeW, boxH, now, 3800, 900, 0.16);
+
+        const padL = 20 * s;
+        const maxTW = Math.max(40, fitW - bladeW - padL - 22 * s);
+        const hasSub = Boolean(subline);
+        const ruleY = boxY + boxH * 0.60;
+
+        c.save();
+        c.beginPath();
+        c.rect(slabX + padL, boxY + 4 * s, maxTW, (hasSub ? ruleY - boxY - 4 * s : boxH - 8 * s));
+        c.clip();
+        c.font = `700 ${hSize}px ${SANS}`;
+        c.fillStyle = "#f8fafc";
+        c.textAlign = "left";
+        c.textBaseline = "middle";
+        c.globalAlpha *= clamp01(pHead * 1.35);
+        c.fillText(headline, slabX + padL - (1 - pHead) * 28 * s, hasSub ? boxY + boxH * 0.34 : boxY + boxH * 0.50, maxTW);
+        c.restore();
+
+        if (hasSub) {
+          const pRule = isChoreo ? phase(el, 240, 420, easeOutExpo) : 1;
+          drawAnimatedShimmerRule(c, slabX + padL, ruleY, Math.min(maxTW * 0.55, 170 * s) * pRule, Math.max(1.2, 1.5 * s), now, hexToRgba(accent, 0.85));
+
+          c.save();
+          c.beginPath();
+          c.rect(slabX + padL, ruleY + 2 * s, maxTW, boxY + boxH - ruleY - 4 * s);
+          c.clip();
+          c.font = `600 ${sSize}px ${SANS}`;
+          c.fillStyle = "rgba(226, 232, 240, 0.82)";
+          c.textAlign = "left";
+          c.textBaseline = "middle";
+          c.globalAlpha *= clamp01(pSub * 1.35);
+          c.fillText(subline.toUpperCase(), slabX + padL, boxY + boxH * 0.79 + (1 - pSub) * sSize * 1.2, maxTW);
+          c.restore();
+        }
+        c.restore();
+      }
+
+      drawAnimatedShimmerRule(c, x, bladeY, bladeW, Math.max(2, bladeH), now, accent);
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-tv-slash") {
+      // Authentic CNN / BBC / Sky Sports two-tier angled broadcast lower third
+      const padY = h * 0.10;
+      const boxY = y + padY;
+      const boxH = h - padY * 2;
+      const topH = subline ? boxH * 0.58 : boxH;
+      const botH = boxH - topH;
+      const skew = Math.min(14 * s, boxH * 0.18);
+
+      c.save();
+      // Left angled accent badge block
+      const bSize = Math.max(9.5, Math.min(topH * 0.34, 13 * s));
+      c.font = `800 ${bSize}px ${SANS}`;
+      const badgeTxt = rawBadge || "LIVE";
+      const badgeW = Math.min(w * 0.28, Math.max(66 * s, c.measureText(badgeTxt).width + 28 * s));
+      const pSlash = isChoreo ? phase(el, 0, 240, easeOutExpo) : 1;
+
+      // Upper high-contrast white plate
+      const plateX = x + badgeW - skew * 0.3;
+      const plateMaxW = Math.max(40, w - badgeW - skew);
+      const curPlateW = plateMaxW * pPanel;
+      if (curPlateW > 2) {
+        c.save();
+        c.beginPath();
+        c.moveTo(plateX + skew, boxY);
+        c.lineTo(plateX + curPlateW + skew, boxY);
+        c.lineTo(plateX + curPlateW, boxY + topH);
+        c.lineTo(plateX, boxY + topH);
+        c.closePath();
+        c.fillStyle = `rgba(248, 250, 252, ${Math.min(0.98, bgOpacity + 0.06)})`;
+        c.fill();
+        c.clip();
+
+        const hSize = Math.max(13, Math.min(topH * 0.54, 30 * s));
+        c.font = `800 ${hSize}px ${SANS}`;
+        c.fillStyle = "#09090b";
+        c.textAlign = "left";
+        c.textBaseline = "middle";
+        c.globalAlpha *= clamp01(pHead * 1.4);
+        c.fillText(headline, plateX + 18 * s - (1 - pHead) * 24 * s, boxY + topH * 0.52, Math.max(30, plateMaxW - 28 * s));
+        c.restore();
+      }
+
+      // Lower dark slate subline strip
+      if (subline && botH > 8) {
+        const pBot = isChoreo ? phase(el, 160, 340, easeOutExpo) : 1;
+        const botW = (w - skew * 1.4) * pBot;
+        if (botW > 2) {
+          c.save();
+          c.beginPath();
+          c.moveTo(x + skew * 0.6, boxY + topH);
+          c.lineTo(x + skew * 0.6 + botW, boxY + topH);
+          c.lineTo(x + botW, boxY + boxH);
+          c.lineTo(x, boxY + boxH);
+          c.closePath();
+          c.fillStyle = `rgba(12, 13, 18, ${Math.min(0.96, bgOpacity + 0.04)})`;
+          c.fill();
+          c.clip();
+
+          const sSize = Math.max(9.5, Math.min(botH * 0.52, 15 * s));
+          c.font = `600 ${sSize}px ${SANS}`;
+          c.fillStyle = "#e2e8f0";
+          c.textAlign = "left";
+          c.textBaseline = "middle";
+          c.globalAlpha *= clamp01(pSub * 1.4);
+          c.fillText(subline.toUpperCase(), x + 18 * s, boxY + topH + botH * 0.52 + (1 - pSub) * sSize, Math.max(40, w - 40 * s));
+          c.restore();
+        }
+      }
+
+      // Draw angled accent badge on top so its seam is razor sharp
+      c.save();
+      const bW = badgeW * pSlash;
+      c.beginPath();
+      c.moveTo(x + skew, boxY);
+      c.lineTo(x + bW + skew, boxY);
+      c.lineTo(x + bW, boxY + topH);
+      c.lineTo(x, boxY + topH);
+      c.closePath();
+      c.fillStyle = accent;
+      c.fill();
+      c.clip();
+      c.font = `800 ${bSize}px ${SANS}`;
+      c.fillStyle = "#ffffff";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.globalAlpha *= clamp01(pSlash * 1.4);
+      c.fillText(badgeTxt, x + badgeW * 0.5 + skew * 0.35, boxY + topH * 0.52, badgeW - 12 * s);
+      c.restore();
+
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-cathedral-serif") {
+      // Fullscreen 16:9 Cathedral Cinema Sermon Title with Sweeping Spotlight Rays & Floating Gold Dust
+      c.save();
+      c.globalAlpha *= pPanel;
+      const bg = c.createLinearGradient(x, y, x + w, y + h);
+      bg.addColorStop(0, `rgba(10, 11, 16, ${Math.min(1, bgOpacity + 0.12)})`);
+      bg.addColorStop(0.5, `rgba(18, 19, 28, ${Math.min(1, bgOpacity + 0.12)})`);
+      bg.addColorStop(1, `rgba(7, 8, 12, ${Math.min(1, bgOpacity + 0.12)})`);
+      c.fillStyle = bg;
+      c.fillRect(x, y, w, h);
+
+      c.beginPath();
+      c.rect(x, y, w, h);
+      c.clip();
+
+      drawCathedralLightRays(c, x, y, w, h, now, accent, 0.22);
+      drawFloatingBokeh(c, x, y, w, h, now, accent, 24, 0.48);
+
+      const cx = x + w / 2;
+      const maxTW = w * 0.82;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+
+      const kSize = Math.max(10, Math.min(h * 0.05, 16 * s));
+      const kickerY = y + h * 0.30;
+      const kickerTxt = (rawBadge || "THE WORD").split("").join("\u2009");
+      c.font = `700 ${kSize}px ${SANS}`;
+      const kW = Math.min(maxTW * 0.5, c.measureText(kickerTxt).width);
+      const lineLen = Math.min(w * 0.14, 110 * s) * pBar;
+      drawAnimatedShimmerRule(c, cx - kW / 2 - 14 * s - lineLen, kickerY - 0.6 * s, lineLen, Math.max(1.2, 1.5 * s), now, hexToRgba(accent, 0.85));
+      drawAnimatedShimmerRule(c, cx + kW / 2 + 14 * s, kickerY - 0.6 * s, lineLen, Math.max(1.2, 1.5 * s), now, hexToRgba(accent, 0.85));
+      c.fillStyle = accent;
+      c.fillText(kickerTxt, cx, kickerY, maxTW);
+
+      const hSize = Math.max(18, Math.min(h * 0.17, 94 * s));
+      c.font = `600 ${hSize}px ${SERIF}`;
+      c.fillStyle = "#ffffff";
+      c.shadowColor = "rgba(0,0,0,0.75)";
+      c.shadowBlur = 18 * s;
+      drawMaskedText(c, headline, cx, y + h * (subline ? 0.50 : 0.54), maxTW, pHead, hSize * 0.65, hSize * 0.72);
+      c.shadowColor = "transparent";
+
+      if (subline) {
+        const sSize = Math.max(10.5, Math.min(h * 0.055, 24 * s));
+        c.font = `500 ${sSize}px ${SANS}`;
+        c.fillStyle = "rgba(228, 228, 236, 0.86)";
+        drawMaskedText(c, subline, cx, y + h * 0.68, maxTW, pSub, sSize * 0.65, sSize * 0.72);
+      }
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-apple-glass") {
+      // Apple / Keynote frosted glass ribbon with specular top rim & clean accent pill
+      const padY = h * 0.10;
+      const boxY = y + padY;
+      const boxH = h - padY * 2;
+      const rad = Math.min(12 * s, boxH * 0.28);
+
+      c.save();
+      c.globalAlpha *= pPanel;
+      c.shadowColor = "rgba(0, 0, 0, 0.55)";
+      c.shadowBlur = 22 * s;
+      c.shadowOffsetY = 8 * s;
+      roundRectPath(c, x, boxY, w, boxH, rad);
+      const glass = c.createLinearGradient(x, boxY, x, boxY + boxH);
+      glass.addColorStop(0, `rgba(26, 28, 36, ${Math.min(0.92, bgOpacity * 0.94)})`);
+      glass.addColorStop(1, `rgba(12, 13, 18, ${Math.min(0.94, bgOpacity)})`);
+      c.fillStyle = glass;
+      c.fill();
+      c.shadowColor = "transparent";
+
+      c.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      c.lineWidth = Math.max(1, 1.1 * s);
+      c.stroke();
+
+      c.clip();
+      // Top inner specular highlight
+      const rim = c.createLinearGradient(x, boxY, x + w, boxY);
+      rim.addColorStop(0, "rgba(255,255,255,0.04)");
+      rim.addColorStop(0.5, "rgba(255,255,255,0.22)");
+      rim.addColorStop(1, "rgba(255,255,255,0.04)");
+      c.fillStyle = rim;
+      c.fillRect(x, boxY, w, Math.max(1, 1.2 * s));
+
+      if (idleMode === "sheen" && pPanel >= 1) drawSheenSweep(c, x, boxY, w, boxH, now, 6800, 1000, 0.08);
+
+      // Left vertical accent pill
+      const pillH = boxH * 0.54 * pBar;
+      c.fillStyle = accent;
+      roundRectPath(c, x + 16 * s, boxY + (boxH - pillH) / 2, Math.max(3.5, 4 * s), Math.max(4, pillH), 2 * s);
+      c.fill();
+
+      const tx = x + 34 * s;
+      const maxTW = Math.max(40, w - 52 * s);
+      c.textAlign = "left";
+      c.textBaseline = "middle";
+
+      const hSize = Math.max(14, Math.min(boxH * 0.34, 32 * s));
+      c.font = `600 ${hSize}px ${SANS}`;
+      c.fillStyle = "#ffffff";
+      drawMaskedText(c, headline, tx, boxY + boxH * (subline ? 0.37 : 0.50), maxTW, pHead, hSize * 0.65, hSize * 0.72);
+
+      if (subline) {
+        const sSize = Math.max(10.5, Math.min(boxH * 0.18, 16.5 * s));
+        c.font = `400 ${sSize}px ${SANS}`;
+        c.fillStyle = "rgba(203, 213, 225, 0.82)";
+        drawMaskedText(c, subline, tx, boxY + boxH * 0.71, maxTW, pSub, sSize * 0.65, sSize * 0.72);
+      }
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-conference-split") {
+      // Bold conference duotone split: solid accent role slab + matte charcoal title plate
+      const padY = h * 0.10;
+      const boxY = y + padY;
+      const boxH = h - padY * 2;
+      const rad = Math.min(6 * s, boxH * 0.16);
+      const bSize = Math.max(9.5, Math.min(boxH * 0.19, 13 * s));
+      c.font = `800 ${bSize}px ${SANS}`;
+      const badgeTxt = rawBadge || "SPEAKER";
+      const leftW = Math.min(w * 0.28, Math.max(76 * s, c.measureText(badgeTxt).width + 28 * s));
+
+      c.save();
+      roundRectPath(c, x, boxY, w, boxH, rad);
+      c.clip();
+
+      // Right dark matte title plate wipes out from left slab
+      const rightW = Math.max(0, (w - leftW) * pPanel);
+      if (rightW > 1) {
+        c.save();
+        c.beginPath();
+        c.rect(x + leftW, boxY, rightW, boxH);
+        c.clip();
+        c.fillStyle = `rgba(12, 13, 17, ${Math.min(0.96, bgOpacity + 0.04)})`;
+        c.fillRect(x + leftW, boxY, w - leftW, boxH);
+
+        const tx = x + leftW + 18 * s;
+        const maxTW = Math.max(40, w - leftW - 34 * s);
+        c.textAlign = "left";
+        c.textBaseline = "middle";
+
+        const hSize = Math.max(14, Math.min(boxH * 0.35, 32 * s));
+        c.font = `700 ${hSize}px ${SANS}`;
+        c.fillStyle = "#ffffff";
+        c.globalAlpha *= clamp01(pHead * 1.35);
+        c.fillText(headline, tx - (1 - pHead) * 22 * s, boxY + boxH * (subline ? 0.37 : 0.50), maxTW);
+
+        if (subline) {
+          const sSize = Math.max(10.5, Math.min(boxH * 0.18, 15.5 * s));
+          c.font = `500 ${sSize}px ${SANS}`;
+          c.fillStyle = "rgba(203, 213, 225, 0.78)";
+          c.globalAlpha = clamp01(pSub * 1.35);
+          c.fillText(subline, tx, boxY + boxH * 0.71 + (1 - pSub) * sSize, maxTW);
+        }
+        c.restore();
+      }
+
+      // Left solid accent slab rises smoothly
+      const slabH = boxH * pBar;
+      c.fillStyle = accent;
+      c.fillRect(x, boxY + (boxH - slabH), leftW, slabH);
+      c.font = `800 ${bSize}px ${SANS}`;
+      c.fillStyle = "#09090b";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.globalAlpha *= clamp01(pBar * 1.4);
+      c.fillText(badgeTxt, x + leftW / 2, boxY + boxH * 0.52, leftW - 12 * s);
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-kinetic-underline") {
+      // Pure broadcast typography with zero box — After Effects matte split across a clean accent underline
+      const lineY = y + h * (subline ? 0.58 : 0.72);
+      const maxTW = w - 24 * s;
+
+      c.save();
+      // Accent underline wipes left-to-right
+      const lineW = maxTW * pBar;
+      c.fillStyle = accent;
+      c.fillRect(x + 12 * s, lineY, lineW, Math.max(2, 2.6 * s));
+
+      c.textAlign = "left";
+      c.textBaseline = "middle";
+      c.shadowColor = "rgba(0, 0, 0, 0.82)";
+      c.shadowBlur = 12 * s;
+
+      // Headline rises cleanly from ABOVE the line (clipped at lineY)
+      const hSize = Math.max(16, Math.min(h * 0.38, 42 * s));
+      c.save();
+      c.beginPath();
+      c.rect(x + 12 * s, y, maxTW, Math.max(1, lineY - y - 2 * s));
+      c.clip();
+      c.font = `800 ${hSize}px ${SANS}`;
+      c.fillStyle = "#ffffff";
+      c.globalAlpha *= clamp01(pHead * 1.4);
+      c.fillText(headline, x + 12 * s, lineY - hSize * 0.62 + (1 - pHead) * hSize * 1.15, maxTW);
+      c.restore();
+
+      // Subline drops cleanly from BELOW the line (clipped at lineY)
+      if (subline) {
+        const sSize = Math.max(10.5, Math.min(h * 0.18, 17 * s));
+        c.save();
+        c.beginPath();
+        c.rect(x + 12 * s, lineY + 3 * s, maxTW, Math.max(1, y + h - lineY - 3 * s));
+        c.clip();
+        c.font = `600 ${sSize}px ${SANS}`;
+        c.fillStyle = "rgba(241, 245, 249, 0.9)";
+        c.globalAlpha *= clamp01(pSub * 1.4);
+        c.fillText(subline.toUpperCase(), x + 12 * s, lineY + sSize * 0.95 - (1 - pSub) * sSize * 1.2, maxTW);
+        c.restore();
+      }
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-scripture-editorial") {
+      // Magazine-grade scripture / sermon quote card — clean dark matte + fine gold vertical rule + italic serif
+      const padY = h * 0.06;
+      const boxY = y + padY;
+      const boxH = h - padY * 2;
+      c.save();
+      c.beginPath();
+      c.rect(x, boxY, w, boxH * pPanel);
+      c.clip();
+
+      roundRectPath(c, x, boxY, w, boxH, 6 * s);
+      c.fillStyle = `rgba(9, 10, 14, ${Math.min(0.95, bgOpacity)})`;
+      c.fill();
+      c.strokeStyle = "rgba(255, 255, 255, 0.09)";
+      c.lineWidth = Math.max(1, s);
+      c.stroke();
+
+      // Fine vertical brushed-gold rule
+      const barH = (boxH - 22 * s) * pBar;
+      c.fillStyle = accent;
+      c.fillRect(x + 16 * s, boxY + 11 * s, Math.max(2, 2.5 * s), Math.max(2, barH));
+
+      const tx = x + 32 * s;
+      const maxTW = Math.max(50, w - 50 * s);
+      const qSize = Math.max(13, Math.min(boxH * 0.24, 26 * s));
+      c.font = `italic 500 ${qSize}px ${SERIF}`;
+      const lines = wrapLines(c, headline, maxTW, 2);
+      const lineH = qSize * 1.28;
+      const startY = boxY + (boxH * (subline ? 0.64 : 0.94) - lines.length * lineH) / 2 + lineH * 0.52;
+
+      c.textAlign = "left";
+      c.textBaseline = "middle";
+      c.fillStyle = "#f8fafc";
+      lines.forEach((line, idx) => {
+        const lp = isChoreo ? phase(el, 160 + idx * 90, 360, easeOutQuint) : 1;
+        drawMaskedText(c, line, tx, startY + idx * lineH, maxTW, lp, qSize * 0.7, qSize * 0.75);
+      });
+
+      if (subline) {
+        const aSize = Math.max(9.5, Math.min(boxH * 0.14, 13.5 * s));
+        c.font = `700 ${aSize}px ${SANS}`;
+        c.fillStyle = accent;
+        drawMaskedText(c, subline.toUpperCase(), tx, boxY + boxH - 16 * s, maxTW, pSub, aSize * 0.7, aSize * 0.75);
+      }
+      c.restore();
+      return;
+    }
+
+    if (style === "pro-live-desk") {
+      // Clean live broadcast desk lower third: solid pulsing LIVE badge + sleek dark headline bar
+      const padY = h * 0.12;
+      const boxY = y + padY;
+      const boxH = h - padY * 2;
+      const rad = Math.min(6 * s, boxH * 0.16);
+
+      c.save();
+      c.beginPath();
+      c.rect(x, boxY, w * pPanel, boxH);
+      c.clip();
+
+      roundRectPath(c, x, boxY, w, boxH, rad);
+      c.fillStyle = `rgba(11, 12, 16, ${Math.min(0.95, bgOpacity)})`;
+      c.fill();
+      c.strokeStyle = "rgba(255, 255, 255, 0.11)";
+      c.lineWidth = Math.max(1, s);
+      c.stroke();
+
+      // Solid On-Air badge on left
+      const bSize = Math.max(9.5, Math.min(boxH * 0.19, 12.5 * s));
+      c.font = `800 ${bSize}px ${SANS}`;
+      const badgeTxt = rawBadge || "LIVE";
+      const pillH = Math.max(20 * s, boxH * 0.42);
+      const pillW = Math.min(w * 0.30, Math.max(66 * s, c.measureText(badgeTxt).width + 30 * s));
+      const pillX = x + 14 * s;
+      const pillY = boxY + (boxH - pillH) / 2;
+
+      c.fillStyle = accent;
+      roundRectPath(c, pillX, pillY, pillW, pillH, 4 * s);
+      c.fill();
+
+      // Soft pulsing white dot
+      const dotPulse = 0.55 + 0.45 * Math.sin((now || 0) / 360);
+      c.fillStyle = `rgba(255, 255, 255, ${dotPulse})`;
+      c.beginPath();
+      c.arc(pillX + 11 * s, pillY + pillH / 2, Math.max(2.5, 3.2 * s), 0, Math.PI * 2);
+      c.fill();
+
+      c.fillStyle = "#ffffff";
+      c.textAlign = "left";
+      c.textBaseline = "middle";
+      c.fillText(badgeTxt, pillX + 20 * s, pillY + pillH / 2 + 0.5 * s, pillW - 24 * s);
+
+      // Headline + Subline cleanly spaced to the right (zero overlap!)
+      const tx = pillX + pillW + 16 * s;
+      const maxTW = Math.max(40, w - (tx - x) - 18 * s);
+      const hSize = Math.max(14, Math.min(boxH * 0.34, 30 * s));
+      c.font = `700 ${hSize}px ${SANS}`;
+      c.fillStyle = "#ffffff";
+      drawMaskedText(c, headline, tx, boxY + boxH * (subline ? 0.37 : 0.50), maxTW, pHead, hSize * 0.65, hSize * 0.72);
+
+      if (subline) {
+        const sSize = Math.max(10, Math.min(boxH * 0.18, 15 * s));
+        c.font = `500 ${sSize}px ${SANS}`;
+        c.fillStyle = "rgba(203, 213, 225, 0.80)";
+        drawMaskedText(c, subline, tx, boxY + boxH * 0.72, maxTW, pSub, sSize * 0.65, sSize * 0.72);
+      }
+      c.restore();
+      return;
+    }
 
     // Delegate extended 16 PRISM/Broadcast templates to motion-pack.js
     if (renderExtraTextTemplate(style, c, x, y, w, h, s, {

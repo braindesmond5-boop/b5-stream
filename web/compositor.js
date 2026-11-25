@@ -427,9 +427,10 @@ export class Compositor {
       rec = { front: new Image(), back: new Image(), img: null, width: 0, height: 0, decoding: false, cleared: false };
       this.nativeFrames.set(captureId, rec);
     }
-    if (rec.decoding) return;
+    if (rec.decoding && (performance.now() - (rec.decodeStartedAt || 0)) < 400) return;
     rec.cleared = false;
     rec.decoding = true;
+    rec.decodeStartedAt = performance.now();
     const target = rec.back;
     target.onload = () => {
       rec.decoding = false;
@@ -878,10 +879,7 @@ export class Compositor {
   start() {
     if (this.running) return;
     this.running = true;
-    const loop = (now) => {
-      if (!this.running) return;
-      // Schedule next frame BEFORE rendering so any transient error never kills the live loop
-      this.rafId = requestAnimationFrame(loop);
+    const step = (now) => {
       const liveFps = this.fixedFps || this.config.fps || 30;
       const transitioning = Boolean(this.outgoingSceneId) || (this.state.ftb ? this.ftbAlpha < 1 : this.ftbAlpha > 0);
       const fullRate = this.fixedFps || this.state.streaming || this.state.recording || transitioning;
@@ -893,14 +891,50 @@ export class Compositor {
         try {
           this.render(now);
         } catch { /* isolate render errors so stream stays alive */ }
+        if (this.onAfterRender) {
+          try { this.onAfterRender(now); } catch { /* ignore */ }
+        }
       }
     };
+
+    const loop = (now) => {
+      if (!this.running) return;
+      // Schedule next frame BEFORE rendering so any transient error never kills the live loop
+      this.rafId = requestAnimationFrame(loop);
+      step(now);
+    };
     this.rafId = requestAnimationFrame(loop);
+
+    // Unthrottled Web Worker fallback keeps scrolling text, clocks, streams, and fullscreen projectors
+    // animating smoothly even when macOS occludes the main Studio window behind a fullscreen projector.
+    if (typeof Worker !== "undefined" && typeof Blob !== "undefined") {
+      try {
+        const blob = new Blob([
+          "setInterval(() => postMessage(0), 33);"
+        ], { type: "application/javascript" });
+        const url = URL.createObjectURL(blob);
+        this._bgWorkerUrl = url;
+        this._bgWorker = new Worker(url);
+        this._bgWorker.onmessage = () => {
+          if (!this.running) return;
+          const now = performance.now();
+          if (now - this.lastFrameAt >= 48) step(now);
+        };
+      } catch { /* fallback to rAF only */ }
+    }
   }
 
   stop() {
     this.running = false;
     if (this.rafId) cancelAnimationFrame(this.rafId);
+    if (this._bgWorker) {
+      try { this._bgWorker.terminate(); } catch { /* ignore */ }
+      this._bgWorker = null;
+    }
+    if (this._bgWorkerUrl) {
+      try { URL.revokeObjectURL(this._bgWorkerUrl); } catch { /* ignore */ }
+      this._bgWorkerUrl = null;
+    }
   }
 
   render(now) {

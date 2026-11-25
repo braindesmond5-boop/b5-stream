@@ -7,7 +7,14 @@ OUT="${1:-$HOME/Applications/B5 Stream.app}"
 VERSION="$(APP_DIR="$APP_DIR" node -p "require(process.env.APP_DIR + '/package.json').version")"
 NODE_BIN="$(command -v node)"
 STREAM_PORT="${B5_STREAM_PORT:-4355}"
-SIGN_ID="${SIGN_IDENTITY:--}"
+# Prefer a stable local code-signing certificate so macOS remembers Camera/Mic/Screen permissions across rebuilds
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+  SIGN_ID="$SIGN_IDENTITY"
+elif security find-identity -v -p codesigning 2>/dev/null | grep -q '"B5 Stream Local Dev"'; then
+  SIGN_ID="B5 Stream Local Dev"
+else
+  SIGN_ID="-"
+fi
 ARCH="$(uname -m)"
 TARGET="${ARCH}-apple-macos12.0"
 TMP="$(mktemp -d)"

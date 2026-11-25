@@ -139,13 +139,14 @@ export function createSourcePropsInspector({
 
       const s = 1.0;
       if (src.type === "template") {
-        const st = src.templateStyle || "lower-third";
-        const isTall = st === "glass-title" || st === "quote-card" || st === "alert-toast" || st === "bible-lower-third";
-        const bw = Math.round(W * (isTall ? 0.80 : 0.86));
-        const bh = Math.round(H * (isTall ? 0.72 : 0.48));
+        const st = src.templateStyle || "pro-welcome-ivory";
+        const isFull = Boolean(TEXT_TEMPLATES[st]?.fullscreen);
+        const isTall = st === "pro-ivory-scripture" || st === "pro-scripture-editorial" || st === "pro-cathedral-serif";
+        const bw = isFull ? Math.round(W * 0.94) : Math.round(W * (isTall ? 0.80 : 0.86));
+        const bh = isFull ? Math.round(H * 0.90) : Math.round(H * (isTall ? 0.72 : 0.48));
         const bx = Math.round((W - bw) / 2);
         const by = Math.round((H - bh) / 2);
-        renderTextTemplate(c, bx, by, bw, bh, s, src, now, mgPreviewAnimStart);
+        renderTextTemplate(c, bx, by, bw, bh, isFull ? 0.56 : s, src, now, mgPreviewAnimStart);
       } else if (src.type === "clock") {
         const st = src.clockStyle || "flip-clock";
         const isRound = ["analog-studio", "neon-ring", "cyber-hud", "countdown-ring"].includes(st);
@@ -188,12 +189,13 @@ export function createSourcePropsInspector({
         animIn: "none",
         idleAnim: "none"
       };
-      const isTall = styleKey === "glass-title" || styleKey === "quote-card" || styleKey === "alert-toast" || styleKey === "bible-lower-third";
-      const padX = Math.round(W * 0.06);
-      const bh = Math.round(H * (isTall ? 0.78 : 0.60));
+      const isFull = Boolean(TEXT_TEMPLATES[styleKey]?.fullscreen);
+      const isTall = styleKey === "pro-ivory-scripture" || styleKey === "pro-scripture-editorial" || styleKey === "pro-cathedral-serif";
+      const padX = isFull ? 0 : Math.round(W * 0.06);
+      const bh = isFull ? H : Math.round(H * (isTall ? 0.78 : 0.60));
       const by = Math.round((H - bh) / 2);
       try {
-        renderTextTemplate(c, padX, by, W - padX * 2, bh, 0.44, sampleSrc, now, 0);
+        renderTextTemplate(c, padX, by, W - padX * 2, bh, isFull ? 0.34 : 0.44, sampleSrc, now, 0);
       } catch { /* ignore individual thumb error */ }
     });
 
@@ -321,20 +323,21 @@ export function createSourcePropsInspector({
         </div>
       `;
     } else if (src.type === "template") {
-      const style = src.templateStyle || "lower-third";
+      const requestedStyle = src.templateStyle || "pro-sanctuary";
+      const style = TEXT_TEMPLATES[requestedStyle] ? requestedStyle : "pro-sanctuary";
       const animIn = src.animate === false ? "none" : (src.animIn || "choreographed");
       const idleAnim = src.idleAnim || "sheen";
       const animSpeed = Number(src.animSpeed || 1);
       const bgOp = Number.isFinite(Number(src.bgOpacity)) ? Number(src.bgOpacity) : 0.90;
-      const accentVal = src.accentColor || TEXT_TEMPLATES[style]?.accent || "#ef4444";
+      const accentVal = src.accentColor || TEXT_TEMPLATES[style]?.accent || "#d4a853";
       const tplEntries = Object.entries(TEXT_TEMPLATES);
       const tplCats = [
         ["all", `All (${tplEntries.length})`],
-        ["church", "Church"],
-        ["social", "Social & CTA"],
-        ["broadcast", "Broadcast"],
-        ["kinetic", "Kinetic"],
-        ["gaming", "Neon & Gaming"]
+        ["welcome", "Welcome to Church"],
+        ["church", "Church & Sermon"],
+        ["light", "Light & Clean"],
+        ["broadcast", "Broadcast TV"],
+        ["minimal", "Minimal"]
       ];
       const filteredTpls = tplCatFilter === "all" ? tplEntries : tplEntries.filter(([, t]) => (t.cat || "broadcast") === tplCatFilter);
       specificHtml = `
@@ -913,7 +916,12 @@ export function createSourcePropsInspector({
         btn.onclick = () => {
           const nextStyle = btn.dataset.tplPick;
           const accent = TEXT_TEMPLATES[nextStyle]?.accent || src.accentColor;
-          commit({ templateStyle: nextStyle, accentColor: accent }, true);
+          const nextTpl = TEXT_TEMPLATES[nextStyle];
+          const patchObj = { templateStyle: nextStyle, accentColor: accent };
+          if (nextTpl?.fullscreen) {
+            patchObj.transform = { ...(src.transform || {}), x: 0, y: 0, w: 1, h: 1 };
+          }
+          commit(patchObj, true);
           replayBoth();
           $("spTplGallery")?.querySelectorAll("[data-tpl-pick]").forEach((x) => x.classList.toggle("active", x === btn));
           if ($("spTplAccent")) {
@@ -1500,12 +1508,14 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
       pan: Number.isFinite(Number(rawDsp.pan)) ? Number(rawDsp.pan) : 0,
       hpfFreq: Number.isFinite(Number(rawDsp.hpfFreq)) ? Number(rawDsp.hpfFreq) : 85,
       eqLow: Number.isFinite(Number(rawDsp.eqLow)) ? Number(rawDsp.eqLow) : 0,
+      eqMud: Number.isFinite(Number(rawDsp.eqMud)) ? Number(rawDsp.eqMud) : 0,
       eqMid: Number.isFinite(Number(rawDsp.eqMid)) ? Number(rawDsp.eqMid) : 0,
       eqHigh: Number.isFinite(Number(rawDsp.eqHigh)) ? Number(rawDsp.eqHigh) : 0,
       deEsserAmount: Number.isFinite(Number(rawDsp.deEsserAmount)) ? Number(rawDsp.deEsserAmount) : 5,
       deEsserFreq: Number.isFinite(Number(rawDsp.deEsserFreq)) ? Number(rawDsp.deEsserFreq) : 6500,
       gateThresholdDb: Number.isFinite(Number(rawDsp.gateThresholdDb)) ? Number(rawDsp.gateThresholdDb) : -42,
       gateHoldMs: Number.isFinite(Number(rawDsp.gateHoldMs)) ? Number(rawDsp.gateHoldMs) : 260,
+      gateRangeDb: Number.isFinite(Number(rawDsp.gateRangeDb)) ? Number(rawDsp.gateRangeDb) : -18,
       compThresholdDb: Number.isFinite(Number(rawDsp.compThresholdDb)) ? Number(rawDsp.compThresholdDb) : -18,
       compRatio: Number.isFinite(Number(rawDsp.compRatio)) ? Number(rawDsp.compRatio) : 4,
       compMakeupDb: Number.isFinite(Number(rawDsp.compMakeupDb)) ? Number(rawDsp.compMakeupDb) : 0,
@@ -1517,12 +1527,53 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
       b.classList.toggle("active", b.dataset.dspTab === activeCh);
     });
 
+    const churchPresets = Object.entries(DSP_PRESETS).filter(([, p]) => p.group === "church");
+    const generalPresets = Object.entries(DSP_PRESETS).filter(([, p]) => p.group !== "church");
+    const isBypassed = Boolean(dsp.bypassed);
+    const isMonitoring = (dsp.monitorMode || (dsp.monitor ? "monitor-and-output" : "off")) !== "off";
+
     body.innerHTML = `
+      <div class="ab-compare-bar ${isBypassed ? "is-bypassed" : ""}">
+        <div class="ab-compare-left">
+          <div class="ab-compare-title">One-Click Sound Compare (Before vs After)</div>
+          <div class="ab-compare-sub">${!isMonitoring
+            ? "Headphone monitor is OFF — click 🎧 Hear Myself (use headphones) to hear your live voice"
+            : (isBypassed ? "🎧 Hearing RAW unprocessed mic — click Pro FX to hear edits" : "🎧 Hearing Pro FX live — click Original to compare raw sound")}</div>
+        </div>
+        <div class="ab-compare-actions">
+          <div class="ab-seg-group" role="group" aria-label="Compare Original vs Pro FX">
+            <button id="dspAbProBtn" class="ab-seg-btn ${!isBypassed ? "active pro" : ""}" type="button">Pro FX (With Edits)</button>
+            <button id="dspAbRawBtn" class="ab-seg-btn ${isBypassed ? "active raw" : ""}" type="button">Original (No Edits)</button>
+          </div>
+          <button id="dspHearSelfBtn" class="hear-self-btn ${isMonitoring ? "on" : ""}" type="button" title="Hear your live voice in headphones while comparing">
+            ${isMonitoring ? "🎧 Hearing Myself: ON" : "🎧 Hear Myself (OFF)"}
+          </button>
+        </div>
+      </div>
+
       ${isMic ? `
         <div class="form-group">
-          <label>Quick Broadcast Presets</label>
+          <div class="field-row">
+            <label>Ghanaian Church Pro Audio Setups (Ready-Made · No Plugins Needed)</label>
+            <span class="mono-val">${churchPresets.length} Pro Setups</span>
+          </div>
+          <div class="church-preset-grid">
+            ${churchPresets.map(([k, p]) => `
+              <button class="church-preset-card ${dsp.activePreset === k ? "active" : ""}" data-dsp-preset="${k}" type="button">
+                <div class="cp-head">
+                  <span class="cp-name">${esc(p.label)}</span>
+                  ${p.badge ? `<span class="cp-badge">${esc(p.badge)}</span>` : ""}
+                </div>
+                <div class="cp-desc">${esc(p.desc || "")}</div>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>General Broadcast Presets</label>
           <div class="preset-chips">
-            ${Object.entries(DSP_PRESETS).map(([k, p]) => `<button class="chip-btn" data-dsp-preset="${k}">${esc(p.label)}</button>`).join("")}
+            ${generalPresets.map(([k, p]) => `<button class="chip-btn ${dsp.activePreset === k ? "active" : ""}" data-dsp-preset="${k}" type="button">${esc(p.label)}</button>`).join("")}
           </div>
         </div>
       ` : ""}
@@ -1603,20 +1654,24 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
 
       <div class="dsp-card">
         <div class="dsp-card-head">
-          <span class="dsp-card-title">3-Band Broadcast Equalizer</span>
+          <span class="dsp-card-title">4-Band Broadcast Equalizer</span>
           <input id="dspEqEn" type="checkbox" class="hw-switch" ${dsp.eqEnabled ? "checked" : ""} />
         </div>
-        <div class="eq-grid">
+        <div class="form-grid-2">
           <div class="form-group">
-            <div class="field-row"><label>Low 120Hz</label><span id="dspEqLVal" class="mono-val">${dsp.eqLow > 0 ? "+" : ""}${dsp.eqLow} dB</span></div>
+            <div class="field-row"><label>Low 120Hz (Warmth)</label><span id="dspEqLVal" class="mono-val">${dsp.eqLow > 0 ? "+" : ""}${dsp.eqLow} dB</span></div>
             <input id="dspEqL" type="range" min="-12" max="12" step="0.5" value="${dsp.eqLow}" class="h-slider" />
           </div>
           <div class="form-group">
-            <div class="field-row"><label>Mid 1.2kHz</label><span id="dspEqMVal" class="mono-val">${dsp.eqMid > 0 ? "+" : ""}${dsp.eqMid} dB</span></div>
+            <div class="field-row"><label>Mud 280Hz (Hall Cut)</label><span id="dspEqMudVal" class="mono-val">${dsp.eqMud > 0 ? "+" : ""}${dsp.eqMud} dB</span></div>
+            <input id="dspEqMud" type="range" min="-12" max="6" step="0.5" value="${dsp.eqMud}" class="h-slider" />
+          </div>
+          <div class="form-group">
+            <div class="field-row"><label>Presence 2.5kHz (Clarity)</label><span id="dspEqMVal" class="mono-val">${dsp.eqMid > 0 ? "+" : ""}${dsp.eqMid} dB</span></div>
             <input id="dspEqM" type="range" min="-12" max="12" step="0.5" value="${dsp.eqMid}" class="h-slider" />
           </div>
           <div class="form-group">
-            <div class="field-row"><label>High 8kHz</label><span id="dspEqHVal" class="mono-val">${dsp.eqHigh > 0 ? "+" : ""}${dsp.eqHigh} dB</span></div>
+            <div class="field-row"><label>Air 8kHz (Brightness)</label><span id="dspEqHVal" class="mono-val">${dsp.eqHigh > 0 ? "+" : ""}${dsp.eqHigh} dB</span></div>
             <input id="dspEqH" type="range" min="-12" max="12" step="0.5" value="${dsp.eqHigh}" class="h-slider" />
           </div>
         </div>
@@ -1625,7 +1680,7 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
       <div class="form-grid-2">
         <div class="dsp-card">
           <div class="dsp-card-head">
-            <span class="dsp-card-title">Noise Gate</span>
+            <span class="dsp-card-title">Noise Gate / Crowd Expander</span>
             <div class="form-inline">
               <span id="dspGateBadge" class="dsp-badge">${dsp.gateEnabled ? "Open" : "Off"}</span>
               <input id="dspGateEn" type="checkbox" class="hw-switch" ${dsp.gateEnabled ? "checked" : ""} />
@@ -1635,9 +1690,15 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
             <div class="field-row"><label>Threshold</label><span id="dspGateThVal" class="mono-val">${dsp.gateThresholdDb} dB</span></div>
             <input id="dspGateTh" type="range" min="-60" max="-15" step="1" value="${dsp.gateThresholdDb}" class="h-slider" />
           </div>
-          <div class="form-group">
-            <div class="field-row"><label>Hold Time</label><span id="dspGateHoldVal" class="mono-val">${Math.round(dsp.gateHoldMs)} ms</span></div>
-            <input id="dspGateHold" type="range" min="80" max="600" step="20" value="${dsp.gateHoldMs}" class="h-slider" />
+          <div class="form-grid-2">
+            <div class="form-group">
+              <div class="field-row"><label>Reduction</label><span id="dspGateRangeVal" class="mono-val">${dsp.gateRangeDb} dB</span></div>
+              <input id="dspGateRange" type="range" min="-40" max="-6" step="1" value="${dsp.gateRangeDb}" class="h-slider" />
+            </div>
+            <div class="form-group">
+              <div class="field-row"><label>Hold Time</label><span id="dspGateHoldVal" class="mono-val">${Math.round(dsp.gateHoldMs)} ms</span></div>
+              <input id="dspGateHold" type="range" min="80" max="600" step="20" value="${dsp.gateHoldMs}" class="h-slider" />
+            </div>
           </div>
         </div>
 
@@ -1691,12 +1752,29 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
       persistDsp(activeCh, next);
     };
 
+    const abPro = $("dspAbProBtn");
+    const abRaw = $("dspAbRawBtn");
+    const hearBtn = $("dspHearSelfBtn");
+    if (abPro) abPro.onclick = () => { mixer.ensureContext(); patch({ bypassed: false }); render(); };
+    if (abRaw) abRaw.onclick = () => { mixer.ensureContext(); patch({ bypassed: true }); render(); };
+    if (hearBtn) {
+      hearBtn.onclick = () => {
+        const ctx = mixer.ensureContext();
+        if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+        const curMode = mixer.getDsp(activeCh).monitorMode || "off";
+        patch({ monitorMode: curMode === "off" ? "monitor-and-output" : "off" });
+        render();
+      };
+    }
+
     body.querySelectorAll("[data-dsp-preset]").forEach((btn) => {
       btn.onclick = () => {
-        const preset = DSP_PRESETS[btn.dataset.dspPreset];
+        const key = btn.dataset.dspPreset;
+        const preset = DSP_PRESETS[key];
         if (!preset) return;
-        const { label, ...vals } = preset;
-        patch(vals);
+        const { label, group, badge, desc, ...vals } = preset;
+        mixer.ensureContext();
+        patch({ ...vals, bypassed: false, activePreset: key });
         render();
       };
     });
@@ -1719,11 +1797,13 @@ export function createAudioDspInspector({ mixer, onDspChanged }) {
 
     $("dspEqEn").onchange = (e) => patch({ eqEnabled: e.target.checked });
     $("dspEqL").oninput = (e) => { const v = Number(e.target.value); $("dspEqLVal").textContent = `${v > 0 ? "+" : ""}${v} dB`; patch({ eqLow: v }); };
+    $("dspEqMud").oninput = (e) => { const v = Number(e.target.value); $("dspEqMudVal").textContent = `${v > 0 ? "+" : ""}${v} dB`; patch({ eqMud: v }); };
     $("dspEqM").oninput = (e) => { const v = Number(e.target.value); $("dspEqMVal").textContent = `${v > 0 ? "+" : ""}${v} dB`; patch({ eqMid: v }); };
     $("dspEqH").oninput = (e) => { const v = Number(e.target.value); $("dspEqHVal").textContent = `${v > 0 ? "+" : ""}${v} dB`; patch({ eqHigh: v }); };
 
     $("dspGateEn").onchange = (e) => { patch({ gateEnabled: e.target.checked }); refreshTelemetry(); };
     $("dspGateTh").oninput = (e) => { const v = Number(e.target.value); $("dspGateThVal").textContent = `${v} dB`; patch({ gateThresholdDb: v }); };
+    $("dspGateRange").oninput = (e) => { const v = Number(e.target.value); $("dspGateRangeVal").textContent = `${v} dB`; patch({ gateRangeDb: v }); };
     $("dspGateHold").oninput = (e) => { const v = Number(e.target.value); $("dspGateHoldVal").textContent = `${Math.round(v)} ms`; patch({ gateHoldMs: v }); };
 
     $("dspCompEn").onchange = (e) => { patch({ compEnabled: e.target.checked }); refreshTelemetry(); };

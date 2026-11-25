@@ -1,6 +1,7 @@
 // B5 Stream — OBS-Class Broadcast Studio Controller
 // Interactive Canvas Gizmos + 12-Type Source Library + Multi-Cam + 4-Channel Pro Audio DSP + Undo/Redo.
 import { Compositor, CLOCK_STYLES, getSceneSources, isVisualSource, normalizeTransform, DEFAULT_TRANSFORM } from "./compositor.js";
+import { TEXT_TEMPLATES, renderTextTemplate, renderClockWidget } from "./motion-graphics.js";
 import { AudioMixer, gainToDbString, DSP_PRESETS } from "./audio.js";
 import { StageEditor } from "./stage-editor.js";
 import { DrawEngine } from "./draw-mode.js";
@@ -451,6 +452,7 @@ function maybeStopMediaRecorder() {
 }
 
 let lastProjectorPingByFeed = { program: 0, preview: 0 };
+let lastProjectorPushAt = 0;
 
 function pushProjectorFrame(feed = "program") {
   const srcCanvas = feed === "preview" && studioMode && previewCanvas && previewCanvas.width > 0
@@ -480,11 +482,18 @@ function initProjectorBridge() {
       pushProjectorFrame(feed);
     }
   };
-  setInterval(() => {
-    const now = Date.now();
-    if (now - lastProjectorPingByFeed.program < 6000) pushProjectorFrame("program");
-    if (now - lastProjectorPingByFeed.preview < 6000) pushProjectorFrame("preview");
-  }, 55);
+  // Push frames directly from the compositor's unthrottled render loop so fullscreen projectors
+  // keep animating smoothly even when macOS occludes the main Studio window behind them.
+  compositor.onAfterRender = (now) => {
+    if (now - lastProjectorPushAt < 33) return;
+    const wallNow = Date.now();
+    const needPgm = wallNow - lastProjectorPingByFeed.program < 6000;
+    const needPvw = wallNow - lastProjectorPingByFeed.preview < 6000;
+    if (!needPgm && !needPvw) return;
+    lastProjectorPushAt = now;
+    if (needPgm) pushProjectorFrame("program");
+    if (needPvw) pushProjectorFrame("preview");
+  };
 }
 
 async function openProjectorWindow(opts = {}) {
@@ -704,7 +713,10 @@ const hardwarePicker = createHardwareSourcePicker({
 
 const dspInspector = createAudioDspInspector({
   mixer,
-  onDspChanged: () => updateDspBadges()
+  onDspChanged: () => {
+    updateDspBadges();
+    renderSettingsChurchAudio();
+  }
 });
 
 const stageEditor = new StageEditor({
@@ -1006,7 +1018,7 @@ function setEngineConnected(ok) {
 
 let loadedWebHash = null;
 let lastNotifiedUpdateSig = "";
-let pendingUpdateState = { available: false, serverChanged: false, version: "" };
+let pendingUpdateState = { available: false, serverChanged: false, nativeChanged: false, version: "" };
 
 function syncUpdatePill() {
   const btn = $("updatePillBtn");
@@ -1015,42 +1027,61 @@ function syncUpdatePill() {
   btn.classList.toggle("has-update", Boolean(pendingUpdateState.available));
   if (lbl) {
     lbl.textContent = pendingUpdateState.available
-      ? (pendingUpdateState.serverChanged ? "Restart & Update" : "Update Ready")
+      ? (pendingUpdateState.nativeChanged
+        ? "Relaunch App"
+        : (pendingUpdateState.serverChanged ? "Restart & Update" : "Update Ready"))
       : "Updates";
   }
   btn.title = pendingUpdateState.available
-    ? (pendingUpdateState.serverChanged
-      ? "Server & UI update ready — click to restart engine and reload without closing the app"
-      : "New UI update ready — click to reload without closing the app")
+    ? (pendingUpdateState.nativeChanged
+      ? "New B5 Stream.app native build ready — click to relaunch automatically"
+      : (pendingUpdateState.serverChanged
+        ? "Server & UI update ready — click to restart engine and reload without closing the app"
+        : "New UI update ready — click to reload without closing the app"))
     : "Check for Updates";
+}
+
+function isNativeAppNewer(snap) {
+  const launchedAt = Number(window.__B5_APP_LAUNCH_AT__ || 0);
+  const builtAt = Number(snap?.appBuiltAt || 0);
+  return Boolean(launchedAt && builtAt && builtAt > launchedAt + 2000);
 }
 
 function handleUpdateSnapshot(snap, { silent = false } = {}) {
   if (!snap || !snap.webHash) return;
+  const nativeChanged = isNativeAppNewer(snap);
   if (loadedWebHash === null) {
     loadedWebHash = snap.webHash;
-    if (snap.serverChanged) {
-      pendingUpdateState = { available: true, serverChanged: true, version: snap.version || "" };
+    if (snap.serverChanged || nativeChanged) {
+      pendingUpdateState = {
+        available: true,
+        serverChanged: Boolean(snap.serverChanged),
+        nativeChanged,
+        version: snap.version || ""
+      };
       syncUpdatePill();
     }
     return;
   }
   const webChanged = snap.webHash !== loadedWebHash;
   const serverChanged = Boolean(snap.serverChanged);
-  if (webChanged || serverChanged) {
+  if (webChanged || serverChanged || nativeChanged) {
     pendingUpdateState = {
       available: true,
       serverChanged: pendingUpdateState.serverChanged || serverChanged,
+      nativeChanged: pendingUpdateState.nativeChanged || nativeChanged,
       version: snap.version || ""
     };
     syncUpdatePill();
-    const sig = `${snap.webHash}:${serverChanged}`;
+    const sig = `${snap.webHash}:${serverChanged}:${nativeChanged}`;
     if (!silent && sig !== lastNotifiedUpdateSig) {
       lastNotifiedUpdateSig = sig;
       toast(
-        serverChanged
-          ? "Engine & UI update ready — click Restart & Update in the top bar"
-          : "Studio update ready — click Update Ready in the top bar",
+        nativeChanged
+          ? "New B5 Stream.app build ready — click Relaunch App in the top bar"
+          : (serverChanged
+            ? "Engine & UI update ready — click Restart & Update in the top bar"
+            : "Studio update ready — click Update Ready in the top bar"),
         "info",
         6000
       );
@@ -1063,14 +1094,17 @@ async function checkForUpdates() {
     const res = await fetch("/api/updates", { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const snap = await res.json();
-    const hasUpdate = (loadedWebHash !== null && snap.webHash !== loadedWebHash) || Boolean(snap.serverChanged);
+    const nativeChanged = isNativeAppNewer(snap);
+    const hasUpdate = (loadedWebHash !== null && snap.webHash !== loadedWebHash) || Boolean(snap.serverChanged) || nativeChanged;
     handleUpdateSnapshot(snap, { silent: true });
     if (hasUpdate) {
-      const msg = snap.serverChanged
-        ? "Server & UI updates are ready. Restart local engine and apply now?"
-        : "New Studio UI updates are ready. Reload and apply now?";
+      const msg = nativeChanged
+        ? "A new B5 Stream.app native build is ready. Relaunch the app now?"
+        : (snap.serverChanged
+          ? "Server & UI updates are ready. Restart local engine and apply now?"
+          : "New Studio UI updates are ready. Reload and apply now?");
       if (confirm(msg)) {
-        applyStudioUpdate({ restartServer: Boolean(snap.serverChanged) });
+        applyStudioUpdate({ restartServer: Boolean(snap.serverChanged), relaunchApp: nativeChanged });
       }
     } else {
       toast(`B5 Stream v${snap.version || "0.1.0"} is up to date`, "success", 3200);
@@ -1080,7 +1114,7 @@ async function checkForUpdates() {
   }
 }
 
-function applyStudioUpdate({ restartServer = false } = {}) {
+function applyStudioUpdate({ restartServer = false, relaunchApp = false } = {}) {
   if (state?.streaming || state?.recording) {
     const ok = confirm("You are currently live or recording. Applying the update will briefly interrupt the session. Continue?");
     if (!ok) return;
@@ -1088,7 +1122,7 @@ function applyStudioUpdate({ restartServer = false } = {}) {
   const nativeBridge = window.webkit?.messageHandlers?.b5Native;
   if (nativeBridge) {
     nativeBridge.postMessage({
-      action: restartServer ? "restartEngineAndReload" : "reloadUI",
+      action: relaunchApp ? "relaunchApp" : (restartServer ? "restartEngineAndReload" : "reloadUI"),
       reqId: ""
     });
   } else {
@@ -1227,6 +1261,31 @@ function updateDspBadges() {
     const wantDuck = Boolean(tel.ducking);
     if (btn.classList.contains("active") !== wantActive) btn.classList.toggle("active", wantActive);
     if (btn.classList.contains("ducking") !== wantDuck) btn.classList.toggle("ducking", wantDuck);
+  }
+  const topBtn = $("topDspBtn");
+  if (topBtn) {
+    const micDsp = mixer.getDsp("mic");
+    const presetObj = micDsp.activePreset ? DSP_PRESETS[micDsp.activePreset] : null;
+    const SHORT_FX_LABELS = {
+      ghPastorCrowd: "GH Pastor",
+      ghPastorFire: "Shout & Whisper",
+      ghEchoHall: "Echo Hall",
+      ghOpenAir: "Open-Air",
+      ghBudgetMic: "Budget Mic",
+      ghSmallMixer: "PA Mixer",
+      ghPraiseWorship: "Worship",
+      ghPrayerSoft: "Prayer"
+    };
+    const lbl = topBtn.querySelector("span");
+    topBtn.classList.toggle("dsp-on", mixer.hasActiveDsp("mic"));
+    topBtn.classList.toggle("dsp-raw", Boolean(micDsp.bypassed));
+    topBtn.title = presetObj ? `Audio FX: ${presetObj.label} (D)` : "Audio DSP & Filters (D)";
+    if (lbl) {
+      const shortName = micDsp.activePreset ? SHORT_FX_LABELS[micDsp.activePreset] : "";
+      lbl.textContent = micDsp.bypassed
+        ? "Audio FX · RAW"
+        : (shortName ? `Audio FX · ${shortName}` : "Audio FX");
+    }
   }
   document.querySelectorAll("[data-mon-ch]").forEach((btn) => {
     const ch = btn.dataset.monCh;
@@ -1596,7 +1655,28 @@ async function ensureCameraDevice(deviceId, { preset = "720p30", quiet = false }
     cameraRegistry.delete(key);
   }
 
-  // 1. Prefer zero-copy GPU WebRTC getUserMedia (<16ms latency, low CPU even in macOS WKWebView!)
+  // 1. On native macOS (WKWebView), prefer AVFoundation hardware capture first (like OBS mac-avcapture):
+  //    unlike WebKit getUserMedia <video>, AVFoundation NEVER freezes when the Studio window is covered,
+  //    minimized, or behind a Fullscreen/Windowed Projector!
+  if (nativeBridge.isAvailable()) {
+    const res = await nativeBridge.startCameraCapture({
+      captureId,
+      deviceUID: uid,
+      maxWidth: p.width,
+      fps: Math.min(30, p.fps)
+    });
+    if (res?.ok) {
+      cameraRegistry.set(key, { native: true, captureId, preset });
+      if (uid && uid !== key) cameraRegistry.set(uid, { native: true, captureId, preset });
+      activeCamId = uid || key;
+      LS.set("cam", activeCamId);
+      renderSourcesPanel();
+      if (!quiet) toast(`Camera live: ${res.info || "Connected"}`, "success", 1800);
+      return;
+    }
+  }
+
+  // 2. Browser / fallback: zero-copy GPU WebRTC getUserMedia
   const rtc = await tryZeroCopyWebRtcCamera(key, p);
   if (rtc) {
     if (nativeBridge.isAvailable()) {
@@ -1617,27 +1697,6 @@ async function ensureCameraDevice(deviceId, { preset = "720p30", quiet = false }
       await refreshDevices({ quiet: true, skipPrompt: true });
     }
     if (!quiet) toast(`Camera live: ${rtc.label || `${p.width}×${p.height}`}`, "success", 1800);
-    return;
-  }
-
-  // 2. Automatic fallback: Native macOS AVFoundation hardware bridge (for virtual/muxed cams or if WebKit blocks getUserMedia)
-  if (nativeBridge.isAvailable()) {
-    const res = await nativeBridge.startCameraCapture({
-      captureId,
-      deviceUID: uid,
-      maxWidth: p.width,
-      fps: Math.min(30, p.fps)
-    });
-    if (res?.ok) {
-      cameraRegistry.set(key, { native: true, captureId, preset });
-      if (uid && uid !== key) cameraRegistry.set(uid, { native: true, captureId, preset });
-      activeCamId = uid || key;
-      LS.set("cam", activeCamId);
-      renderSourcesPanel();
-      if (!quiet) toast(`Camera live: ${res.info || "Connected"}`, "success", 1800);
-    } else {
-      toast(res?.info || "Could not open camera — check macOS Camera privacy permission.", "error", 5000);
-    }
     return;
   }
 
@@ -1930,7 +1989,7 @@ async function createSourceDirectly(type, extraProps = {}) {
     },
     template: {
       name: `Animated Title${suffix}`,
-      templateStyle: "lower-third",
+      templateStyle: "pro-sanctuary",
       headline: "Pastor David Mensah",
       subline: "Sunday Worship Service",
       badge: "SPEAKER",
@@ -3448,7 +3507,80 @@ function renderSettingsVideoTab() {
   }
 }
 
+function renderSettingsChurchAudio() {
+  const wrap = $("settingsChurchAudioWrap");
+  if (!wrap) return;
+  const micDsp = mixer.getDsp("mic");
+  const isBypassed = Boolean(micDsp.bypassed);
+  const isMonitoring = (micDsp.monitorMode || (micDsp.monitor ? "monitor-and-output" : "off")) !== "off";
+  const churchPresets = Object.entries(DSP_PRESETS).filter(([, p]) => p.group === "church");
+
+  wrap.innerHTML = `
+    <div class="ab-compare-bar ${isBypassed ? "is-bypassed" : ""}">
+      <div class="ab-compare-left">
+        <div class="ab-compare-title">One-Click Sound Compare (Before vs After)</div>
+        <div class="ab-compare-sub">${!isMonitoring
+          ? "Headphone monitor is OFF — click 🎧 Hear Myself (use headphones) to hear your live voice"
+          : (isBypassed ? "🎧 Hearing RAW mic (no edits) — click Pro FX to compare" : "🎧 Hearing Pro FX live — click Original to compare raw sound")}</div>
+      </div>
+      <div class="ab-compare-actions">
+        <div class="ab-seg-group" role="group" aria-label="Compare Original vs Pro FX">
+          <button id="swAbProBtn" class="ab-seg-btn ${!isBypassed ? "active pro" : ""}" type="button">Pro FX</button>
+          <button id="swAbRawBtn" class="ab-seg-btn ${isBypassed ? "active raw" : ""}" type="button">Original</button>
+        </div>
+        <button id="swHearSelfBtn" class="hear-self-btn ${isMonitoring ? "on" : ""}" type="button">
+          ${isMonitoring ? "🎧 Hearing Myself: ON" : "🎧 Hear Myself (OFF)"}
+        </button>
+      </div>
+    </div>
+    <div class="church-preset-grid">
+      ${churchPresets.map(([k, p]) => `
+        <button class="church-preset-card ${micDsp.activePreset === k ? "active" : ""}" data-sw-church-preset="${k}" type="button">
+          <div class="cp-head">
+            <span class="cp-name">${esc(p.label)}</span>
+            ${p.badge ? `<span class="cp-badge">${esc(p.badge)}</span>` : ""}
+          </div>
+          <div class="cp-desc">${esc(p.desc || "")}</div>
+        </button>
+      `).join("")}
+    </div>
+  `;
+
+  const applyMicPatch = (patchObj) => {
+    mixer.ensureContext();
+    const next = mixer.setDsp("mic", patchObj);
+    try { localStorage.setItem("b5s.dsp.mic", JSON.stringify(next)); } catch { /* ignore */ }
+    updateDspBadges();
+    renderSettingsChurchAudio();
+  };
+
+  const abPro = $("swAbProBtn");
+  const abRaw = $("swAbRawBtn");
+  const hearBtn = $("swHearSelfBtn");
+  if (abPro) abPro.onclick = () => applyMicPatch({ bypassed: false });
+  if (abRaw) abRaw.onclick = () => applyMicPatch({ bypassed: true });
+  if (hearBtn) {
+    hearBtn.onclick = () => {
+      const curMode = mixer.getDsp("mic").monitorMode || "off";
+      applyMicPatch({ monitorMode: curMode === "off" ? "monitor-and-output" : "off" });
+    };
+  }
+  wrap.querySelectorAll("[data-sw-church-preset]").forEach((btn) => {
+    btn.onclick = () => {
+      const key = btn.dataset.swChurchPreset;
+      const preset = DSP_PRESETS[key];
+      if (!preset) return;
+      const { label, group, badge, desc, ...vals } = preset;
+      applyMicPatch({ ...vals, bypassed: false, activePreset: key });
+      toast(`Applied Pro Audio Setup: ${label}`, "success", 2400);
+    };
+  });
+}
+
 function renderSettingsAudioTab() {
+  renderSettingsChurchAudio();
+  const openDsp = $("settingsOpenDspBtn");
+  if (openDsp) openDsp.onclick = () => { closeSettingsDrawer(); dspInspector.open("mic"); };
   const g1Sel = $("globalMic1Select");
   const g2Sel = $("globalMic2Select");
   const list = $("settingsAudioDevicesList");
@@ -3895,40 +4027,355 @@ const SOURCE_CATALOG = [
   }
 ];
 
+let catalogSelectedType = "template";
+let catalogSelectedTpl = "pro-welcome-ivory";
+let catalogSelectedClock = "flip-clock";
+let catalogTplCat = "all";
+let catalogPreviewBg = "stage";
+let catalogPreviewAnimStart = 0;
+let catalogPreviewRaf = 0;
+
+function stopCatalogPreviewLoop() {
+  if (catalogPreviewRaf) {
+    cancelAnimationFrame(catalogPreviewRaf);
+    catalogPreviewRaf = 0;
+  }
+}
+
+function drawCatalogBackdrop(ctx, w, h, mode) {
+  if (mode === "light") {
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, "#e2e8f0");
+    g.addColorStop(1, "#cbd5e1");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  } else if (mode === "checker") {
+    const sz = 14;
+    for (let y = 0; y < h; y += sz) {
+      for (let x = 0; x < w; x += sz) {
+        ctx.fillStyle = ((x / sz + y / sz) % 2 === 0) ? "#18181f" : "#24242f";
+        ctx.fillRect(x, y, sz, sz);
+      }
+    }
+  } else {
+    const g = ctx.createRadialGradient(w * 0.5, h * 0.3, 20, w * 0.5, h * 0.5, w * 0.72);
+    g.addColorStop(0, "#1d263b");
+    g.addColorStop(0.6, "#0d111a");
+    g.addColorStop(1, "#05060a");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }
+}
+
+function getCatalogItemMeta(type) {
+  for (const sec of SOURCE_CATALOG) {
+    const found = sec.items.find((it) => it.type === type);
+    if (found) return { ...found, group: sec.group };
+  }
+  return { type, name: type, desc: "", group: "" };
+}
+
+async function addSelectedCatalogSource() {
+  const type = catalogSelectedType;
+  closeAddSourceModal();
+  if (type === "template") {
+    const tpl = TEXT_TEMPLATES[catalogSelectedTpl] || TEXT_TEMPLATES["pro-welcome-ivory"];
+    const extra = {
+      name: tpl?.label || "Animated Title",
+      templateStyle: catalogSelectedTpl,
+      headline: tpl?.sampleHeadline || "Welcome to Church",
+      subline: tpl?.sampleSubline || "Sunday Worship Service",
+      badge: tpl?.sampleBadge || "WELCOME",
+      accentColor: tpl?.accent || "#d4a853"
+    };
+    if (tpl?.fullscreen) {
+      extra.transform = { ...DEFAULT_TRANSFORM, x: 0, y: 0, w: 1, h: 1 };
+    }
+    await createSourceDirectly("template", extra);
+    return;
+  }
+  if (type === "clock") {
+    const clk = CLOCK_STYLES[catalogSelectedClock];
+    await createSourceDirectly("clock", {
+      name: clk?.label || "Studio Clock",
+      clockStyle: catalogSelectedClock
+    });
+    return;
+  }
+  addSourceToFocusedScene(type);
+}
+
+function renderCatalogPreviewPane() {
+  stopCatalogPreviewLoop();
+  const pane = $("sourceCatalogPreview");
+  const confirmBtn = $("confirmAddSourceBtn");
+  if (!pane) return;
+
+  const meta = getCatalogItemMeta(catalogSelectedType);
+  if (confirmBtn) confirmBtn.textContent = `+ Add ${meta.name}`;
+
+  if (catalogSelectedType === "template") {
+    const tplEntries = Object.entries(TEXT_TEMPLATES);
+    const curTpl = TEXT_TEMPLATES[catalogSelectedTpl] || tplEntries[0][1];
+    const cats = [
+      ["all", `All (${tplEntries.length})`],
+      ["welcome", "Welcome to Church"],
+      ["church", "Church & Sermon"],
+      ["light", "Light & Clean"],
+      ["broadcast", "Broadcast TV"],
+      ["minimal", "Minimal"]
+    ];
+    const filtered = catalogTplCat === "all"
+      ? tplEntries
+      : tplEntries.filter(([, t]) => (t.cat || "church") === catalogTplCat);
+
+    pane.innerHTML = `
+      <div class="prism-stage-box">
+        <div class="prism-stage-bar">
+          <div class="prism-stage-meta">
+            <span class="mg-stage-dot"></span>
+            <strong id="catStageName">${esc(curTpl.label)}</strong>
+          </div>
+          <div class="mg-stage-actions">
+            <div class="mg-bg-pills">
+              <button type="button" class="mg-bg-pill ${catalogPreviewBg === "stage" ? "active" : ""}" data-cat-bg="stage">Stage</button>
+              <button type="button" class="mg-bg-pill ${catalogPreviewBg === "light" ? "active" : ""}" data-cat-bg="light">Light</button>
+              <button type="button" class="mg-bg-pill ${catalogPreviewBg === "checker" ? "active" : ""}" data-cat-bg="checker">Alpha</button>
+            </div>
+            <button type="button" id="catReplayBtn" class="hw-btn xs primary">▶ Replay</button>
+          </div>
+        </div>
+        <canvas id="catPreviewCanvas" class="prism-stage-canvas" width="660" height="168"></canvas>
+      </div>
+
+      <div class="preset-chips mg-cat-bar" id="catTplCats">
+        ${cats.map(([k, lbl]) => `<button type="button" class="chip-btn ${catalogTplCat === k ? "active" : ""}" data-cat-tpl-filter="${k}">${esc(lbl)}</button>`).join("")}
+      </div>
+
+      <div class="prism-tpl-grid" id="catTplGrid">
+        ${filtered.map(([k, t]) => `
+          <button type="button" class="mg-vcard ${k === catalogSelectedTpl ? "active" : ""}" data-cat-tpl="${esc(k)}">
+            <canvas class="mg-vthumb" width="280" height="106" data-cat-thumb="${esc(k)}"></canvas>
+            <div class="mg-vmeta">
+              <span class="mg-tile-name">${esc(t.label)}</span>
+              <span class="mg-tile-cat">${esc(t.cat || "church")}</span>
+            </div>
+          </button>
+        `).join("")}
+      </div>
+    `;
+
+    // Render crisp static thumbnails for all visible templates
+    pane.querySelectorAll("[data-cat-thumb]").forEach((cv) => {
+      const k = cv.dataset.catThumb;
+      const t = TEXT_TEMPLATES[k];
+      if (!t) return;
+      const c = cv.getContext("2d");
+      drawCatalogBackdrop(c, cv.width, cv.height, "stage");
+      const isFull = Boolean(t.fullscreen);
+      const isTall = k === "pro-ivory-scripture" || k === "pro-scripture-editorial" || k === "pro-cathedral-serif";
+      const tw = isFull ? cv.width : cv.width * 0.90;
+      const th = isFull ? cv.height : (isTall ? cv.height * 0.78 : cv.height * 0.64);
+      renderTextTemplate(c, (cv.width - tw) / 2, (cv.height - th) / 2, tw, th, isFull ? 0.34 : 0.52, {
+        id: `cat-th-${k}`,
+        templateStyle: k,
+        headline: t.sampleHeadline || "Welcome to Church",
+        subline: t.sampleSubline || "Sunday Worship Service",
+        badge: t.sampleBadge || "WELCOME",
+        accentColor: t.accent,
+        animIn: "none",
+        idleAnim: "none",
+        bgOpacity: 0.95
+      }, 2400, 0);
+    });
+
+    pane.querySelectorAll("[data-cat-bg]").forEach((b) => {
+      b.onclick = () => {
+        catalogPreviewBg = b.dataset.catBg;
+        renderCatalogPreviewPane();
+      };
+    });
+    pane.querySelectorAll("[data-cat-tpl-filter]").forEach((b) => {
+      b.onclick = () => {
+        catalogTplCat = b.dataset.catTplFilter;
+        renderCatalogPreviewPane();
+      };
+    });
+    const replayBtn = $("catReplayBtn");
+    if (replayBtn) replayBtn.onclick = () => { catalogPreviewAnimStart = performance.now(); };
+
+    pane.querySelectorAll("[data-cat-tpl]").forEach((card) => {
+      card.onclick = () => {
+        catalogSelectedTpl = card.dataset.catTpl;
+        catalogPreviewAnimStart = performance.now();
+        pane.querySelectorAll("[data-cat-tpl]").forEach((el) => el.classList.toggle("active", el.dataset.catTpl === catalogSelectedTpl));
+        const nm = $("catStageName");
+        if (nm) nm.textContent = TEXT_TEMPLATES[catalogSelectedTpl]?.label || "Animated Title";
+      };
+      card.ondblclick = () => {
+        catalogSelectedTpl = card.dataset.catTpl;
+        addSelectedCatalogSource();
+      };
+    });
+
+    // Live 60fps animation stage loop (auto-replays entrance every 5s so motion is immediately visible)
+    catalogPreviewAnimStart = performance.now();
+    const stageCv = $("catPreviewCanvas");
+    const tick = (now) => {
+      if ($("addSourceBackdrop").hidden || catalogSelectedType !== "template") return;
+      catalogPreviewRaf = requestAnimationFrame(tick);
+      if (!stageCv) return;
+      if (now - catalogPreviewAnimStart > 5200) catalogPreviewAnimStart = now;
+      const c = stageCv.getContext("2d");
+      drawCatalogBackdrop(c, stageCv.width, stageCv.height, catalogPreviewBg);
+      const t = TEXT_TEMPLATES[catalogSelectedTpl] || TEXT_TEMPLATES["pro-welcome-ivory"];
+      const isFull = Boolean(t?.fullscreen);
+      const isTall = catalogSelectedTpl === "pro-ivory-scripture" || catalogSelectedTpl === "pro-scripture-editorial" || catalogSelectedTpl === "pro-cathedral-serif";
+      const tw = isFull ? stageCv.width : stageCv.width * 0.86;
+      const th = isFull ? stageCv.height : (isTall ? stageCv.height * 0.78 : stageCv.height * 0.64);
+      renderTextTemplate(c, (stageCv.width - tw) / 2, (stageCv.height - th) / 2, tw, th, isFull ? 0.56 : 0.92, {
+        id: `cat-live-${catalogSelectedTpl}`,
+        templateStyle: catalogSelectedTpl,
+        headline: t?.sampleHeadline || "Welcome to Church",
+        subline: t?.sampleSubline || "Sunday Worship Service",
+        badge: t?.sampleBadge || "WELCOME",
+        accentColor: t?.accent || "#d4a853",
+        animIn: "choreographed",
+        idleAnim: "sheen",
+        bgOpacity: 0.94
+      }, now, catalogPreviewAnimStart);
+    };
+    catalogPreviewRaf = requestAnimationFrame(tick);
+    return;
+  }
+
+  if (catalogSelectedType === "clock") {
+    const clockEntries = Object.entries(CLOCK_STYLES);
+    const curClk = CLOCK_STYLES[catalogSelectedClock] || clockEntries[0][1];
+    pane.innerHTML = `
+      <div class="prism-stage-box">
+        <div class="prism-stage-bar">
+          <div class="prism-stage-meta">
+            <span class="mg-stage-dot"></span>
+            <strong id="catClockName">${esc(curClk.label)}</strong>
+          </div>
+          <span class="field-hint">Live ticking preview</span>
+        </div>
+        <canvas id="catClockCanvas" class="prism-stage-canvas" width="660" height="168"></canvas>
+      </div>
+      <div class="prism-tpl-grid">
+        ${clockEntries.map(([k, ck]) => `
+          <button type="button" class="mg-vcard ${k === catalogSelectedClock ? "active" : ""}" data-cat-clk="${esc(k)}">
+            <canvas class="mg-vthumb" width="280" height="106" data-cat-clk-thumb="${esc(k)}"></canvas>
+            <div class="mg-vmeta">
+              <span class="mg-tile-name">${esc(ck.label)}</span>
+              <span class="mg-tile-cat">${esc(ck.cat || "clock")}</span>
+            </div>
+          </button>
+        `).join("")}
+      </div>
+    `;
+
+    pane.querySelectorAll("[data-cat-clk-thumb]").forEach((cv) => {
+      const k = cv.dataset.catClkThumb;
+      const c = cv.getContext("2d");
+      drawCatalogBackdrop(c, cv.width, cv.height, "stage");
+      renderClockWidget(c, 16, 12, cv.width - 32, cv.height - 24, 0.52, {
+        id: `cat-cth-${k}`,
+        clockStyle: k,
+        showSeconds: true,
+        accentColor: "#f59e0b",
+        bgOpacity: 0.9
+      }, Date.now(), 0);
+    });
+
+    pane.querySelectorAll("[data-cat-clk]").forEach((card) => {
+      card.onclick = () => {
+        catalogSelectedClock = card.dataset.catClk;
+        pane.querySelectorAll("[data-cat-clk]").forEach((el) => el.classList.toggle("active", el.dataset.catClk === catalogSelectedClock));
+        const nm = $("catClockName");
+        if (nm) nm.textContent = CLOCK_STYLES[catalogSelectedClock]?.label || "Studio Clock";
+      };
+      card.ondblclick = () => {
+        catalogSelectedClock = card.dataset.catClk;
+        addSelectedCatalogSource();
+      };
+    });
+
+    const clkCv = $("catClockCanvas");
+    const tick = (now) => {
+      if ($("addSourceBackdrop").hidden || catalogSelectedType !== "clock") return;
+      catalogPreviewRaf = requestAnimationFrame(tick);
+      if (!clkCv) return;
+      const c = clkCv.getContext("2d");
+      drawCatalogBackdrop(c, clkCv.width, clkCv.height, "stage");
+      renderClockWidget(c, 90, 18, clkCv.width - 180, clkCv.height - 36, 0.92, {
+        id: `cat-clive-${catalogSelectedClock}`,
+        clockStyle: catalogSelectedClock,
+        showSeconds: true,
+        accentColor: "#f59e0b",
+        bgOpacity: 0.92
+      }, now, 0);
+    };
+    catalogPreviewRaf = requestAnimationFrame(tick);
+    return;
+  }
+
+  // Clean pro preview card for all other source types
+  pane.innerHTML = `
+    <div class="prism-info-hero">
+      <div class="prism-info-icon">${SOURCE_ICONS[meta.type] || SOURCE_ICONS.card}</div>
+      <div class="prism-info-group">${esc(meta.group)}</div>
+      <h4 class="prism-info-title">${esc(meta.name)}</h4>
+      <p class="prism-info-desc">${esc(meta.desc)}</p>
+      <button type="button" id="catHeroAddBtn" class="hw-btn primary">+ Add ${esc(meta.name)} to Scene</button>
+    </div>
+  `;
+  const heroBtn = $("catHeroAddBtn");
+  if (heroBtn) heroBtn.onclick = () => addSelectedCatalogSource();
+}
+
 function renderSourceCatalog(query = "") {
   const q = String(query || "").trim().toLowerCase();
   const grid = $("sourceCatalogGrid");
+  let firstMatch = null;
+  let currentStillVisible = false;
+
   const sectionsHtml = SOURCE_CATALOG.map((sec) => {
     const matches = q
       ? sec.items.filter((it) => `${it.name} ${it.desc} ${it.type}`.toLowerCase().includes(q))
       : sec.items;
     if (!matches.length) return "";
+    if (!firstMatch) firstMatch = matches[0].type;
+    if (matches.some((m) => m.type === catalogSelectedType)) currentStillVisible = true;
     return `
-      <div class="cat-section">
-        <div class="cat-section-title">${esc(sec.group)}</div>
-        <div class="cat-grid">
-          ${matches.map((it) => `
-            <button class="cat-card" data-catalog-add="${esc(it.type)}">
-              <span class="cat-icon">${SOURCE_ICONS[it.type] || SOURCE_ICONS.card}</span>
-              <span class="cat-info">
-                <span class="cat-name">${esc(it.name)}</span>
-                <span class="cat-desc">${esc(it.desc)}</span>
-              </span>
-            </button>
-          `).join("")}
-        </div>
+      <div class="prism-list-group">
+        <div class="prism-list-title">${esc(sec.group)}</div>
+        ${matches.map((it) => `
+          <button type="button" class="prism-list-item ${it.type === catalogSelectedType ? "active" : ""}" data-catalog-select="${esc(it.type)}">
+            <span class="prism-list-icon">${SOURCE_ICONS[it.type] || SOURCE_ICONS.card}</span>
+            <span class="prism-list-label">${esc(it.name)}</span>
+          </button>
+        `).join("")}
       </div>
     `;
   }).filter(Boolean).join("");
 
+  if (firstMatch && !currentStillVisible) catalogSelectedType = firstMatch;
   grid.innerHTML = sectionsHtml || `<div class="drawer-intro">No sources matching "${esc(query)}".</div>`;
-  grid.querySelectorAll("[data-catalog-add]").forEach((btn) => {
+  grid.querySelectorAll("[data-catalog-select]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.catalogSelect === catalogSelectedType);
     btn.onclick = () => {
-      const type = btn.dataset.catalogAdd;
-      closeAddSourceModal();
-      addSourceToFocusedScene(type);
+      catalogSelectedType = btn.dataset.catalogSelect;
+      grid.querySelectorAll("[data-catalog-select]").forEach((b) => b.classList.toggle("active", b.dataset.catalogSelect === catalogSelectedType));
+      renderCatalogPreviewPane();
+    };
+    btn.ondblclick = () => {
+      catalogSelectedType = btn.dataset.catalogSelect;
+      addSelectedCatalogSource();
     };
   });
+  renderCatalogPreviewPane();
 }
 
 function openAddSourceModal() {
@@ -3936,12 +4383,15 @@ function openAddSourceModal() {
   $("addSourceScenePill").textContent = sc?.name || "Scene 1";
   const search = $("sourceCatalogSearch");
   search.value = "";
-  renderSourceCatalog("");
+  const confirmBtn = $("confirmAddSourceBtn");
+  if (confirmBtn) confirmBtn.onclick = () => addSelectedCatalogSource();
   $("addSourceBackdrop").hidden = false;
+  renderSourceCatalog("");
   setTimeout(() => search.focus(), 20);
 }
 
 function closeAddSourceModal() {
+  stopCatalogPreviewLoop();
   $("addSourceBackdrop").hidden = true;
 }
 
@@ -4012,7 +4462,7 @@ document.querySelectorAll("[data-menu]").forEach((item) => {
     else if (act === "channels") openSettingsDrawer("channels");
     else if (act === "recordings") openSettingsDrawer("recordings");
     else if (act === "check-updates") checkForUpdates();
-    else if (act === "reload-ui") applyStudioUpdate({ restartServer: pendingUpdateState.serverChanged });
+    else if (act === "reload-ui") applyStudioUpdate({ restartServer: pendingUpdateState.serverChanged, relaunchApp: pendingUpdateState.nativeChanged });
     else if (act === "help") helpGuide.open("quickstart");
     else if (act === "shortcuts") $("shortcutsBackdrop").hidden = false;
   };
@@ -4021,7 +4471,7 @@ document.querySelectorAll("[data-menu]").forEach((item) => {
 if ($("updatePillBtn")) {
   $("updatePillBtn").onclick = () => {
     if (pendingUpdateState.available) {
-      applyStudioUpdate({ restartServer: pendingUpdateState.serverChanged });
+      applyStudioUpdate({ restartServer: pendingUpdateState.serverChanged, relaunchApp: pendingUpdateState.nativeChanged });
     } else {
       checkForUpdates();
     }

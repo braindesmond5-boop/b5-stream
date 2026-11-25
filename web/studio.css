@@ -797,15 +797,15 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 6px 8px;
+  gap: 14px;
+  padding: 8px 12px;
   min-height: 0;
   min-width: 0;
 }
 
 .studio-mode .monitors-row {
-  gap: 6px;
-  padding: 6px 8px 4px;
+  gap: 14px;
+  padding: 8px 12px 6px;
 }
 
 .monitor-slot {
@@ -1837,14 +1837,14 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 #devicePickerBackdrop { z-index: 105; }
 
 .hw-modal {
-  width: 420px; max-width: 92vw;
+  width: 540px; max-width: 94vw;
   background: #0d0d10;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-lg);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.92);
   overflow: hidden;
 }
-.hw-modal.sm { width: 380px; }
+.hw-modal.sm { width: 460px; max-width: 92vw; }
 
 .modal-header {
   display: flex; align-items: center; justify-content: space-between;
@@ -2145,10 +2145,11 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 }
 
 /* ==================== INSPECTOR & DSP MODALS ==================== */
-.hw-modal.lg { width: 520px; max-width: 94vw; }
+.hw-modal.lg { width: 820px; max-width: 94vw; }
+.hw-modal.lg.mg-wide, .hw-modal.mg-wide { width: min(1080px, 95vw); max-width: 1080px; }
 .modal-header-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .drawer-tabs.sm .d-tab { height: 23px; padding: 0 9px; font-size: 11px; }
-.modal-scroll { max-height: 68vh; overflow-y: auto; }
+.modal-scroll { max-height: 80vh; overflow-y: auto; }
 .p-pane { display: none; flex-direction: column; gap: 12px; }
 .p-pane.active { display: flex; }
 
@@ -2256,7 +2257,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 
 
 /* ==================== OBS-STYLE HARDWARE SOURCE PICKER ==================== */
-.hw-modal.xl { width: 620px; max-width: 95vw; }
+.hw-modal.xl { width: 860px; max-width: 95vw; }
 
 .dp-preview-stage {
   position: relative;
@@ -2836,7 +2837,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 
 
 /* ==================== PRISM / OBS ADD SOURCE CATALOG DIALOG ==================== */
-.hw-modal.xxl { width: 690px; max-width: 95vw; }
+.hw-modal.xxl { width: 920px; max-width: 95vw; }
 
 .catalog-search-row { margin-bottom: 2px; }
 
@@ -2994,47 +2995,52 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 
 /* ==================== CRISP TOPBAR & LARGER HIGH-CONTRAST ICONS ==================== */
 .topbar {
-  padding: 0 14px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 0 16px;
   background: #070709;
   border-bottom: 1px solid var(--border);
 }
-.mac-native .topbar { padding-left: 84px; }
-.topbar-left { gap: 8px; }
-.topbar-right { gap: 8px; }
+.mac-native .topbar { padding-left: 82px; padding-right: 22px; }
+.topbar-left { gap: 6px; min-width: 0; }
+.topbar-right { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
 
-.brand { gap: 9px; padding-right: 2px; }
-.brand-mark { width: 24px; height: 24px; border-radius: 5px; }
-.brand-wordmark { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; color: #ffffff; }
+.brand { gap: 8px; padding-right: 2px; flex-shrink: 0; }
+.brand-mark { width: 22px; height: 22px; border-radius: 5px; }
+.brand-wordmark { font-size: 14px; font-weight: 600; letter-spacing: -0.02em; color: #ffffff; }
 
 .topbar-div {
   width: 1px;
-  height: 18px;
+  height: 16px;
   background: var(--border);
   margin: 0 2px;
+  flex-shrink: 0;
 }
 
 .telemetry-unit {
-  height: 32px;
-  padding: 0 12px 0 5px;
-  gap: 10px;
+  height: 30px;
+  padding: 0 11px 0 4px;
+  gap: 9px;
   background: #0c0c10;
   border: 1px solid var(--border);
   border-radius: 7px;
 }
-.tally-pill { height: 22px; padding: 0 9px; font-size: 12px; border-radius: 5px; }
-.timecode { font-size: 14px; font-weight: 600; color: #ffffff; }
-.signal-specs { font-size: 12px; color: var(--text-soft); }
+.tally-pill { height: 21px; padding: 0 8px; font-size: 11.5px; border-radius: 5px; }
+.timecode { font-size: 13.5px; font-weight: 600; color: #ffffff; }
+.signal-specs { font-size: 11.5px; color: var(--text-soft); }
 
 .tb-btn, .channels-pill {
-  height: 30px;
-  padding: 0 11px;
+  height: 28px;
+  padding: 0 10px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--text-soft);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .tb-btn:hover { background: var(--bg-raised); color: #ffffff; }
-.tb-btn.icon-only { width: 30px; padding: 0; }
+.tb-btn.icon-only { width: 28px; padding: 0; }
 .tb-btn.bordered { border: 1px solid var(--border); background: #0c0c10; color: var(--text-soft); }
 .tb-btn.bordered:hover { background: var(--bg-raised); border-color: var(--border-strong); color: #ffffff; }
 .tb-btn.mode-toggle { border: 1px solid var(--border); background: #0c0c10; color: var(--text); }
@@ -3042,30 +3048,46 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .channels-pill { border: 1px solid var(--border); background: #0c0c10; color: var(--text); }
 
 .update-pill {
-  height: 30px;
-  padding: 0 11px;
+  height: 28px;
+  width: 28px;
+  padding: 0;
   border-radius: 6px;
-  border: 1px solid var(--border);
-  background: #0c0c10;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-soft);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.12s, border-color 0.12s, color 0.12s;
 }
 .update-pill:hover {
   background: var(--bg-raised);
-  border-color: var(--border-strong);
   color: #ffffff;
 }
+.update-pill #updatePillLabel,
+.update-pill .update-pill-dot {
+  display: none;
+}
 .update-pill.has-update {
+  width: auto;
+  padding: 0 10px;
   border-color: rgba(59, 130, 246, 0.55);
   background: var(--accent-soft);
   color: #93c5fd;
   font-weight: 600;
+}
+.update-pill.has-update .update-pill-icon {
+  display: none;
+}
+.update-pill.has-update #updatePillLabel,
+.update-pill.has-update .update-pill-dot {
+  display: inline-block;
 }
 .update-pill.has-update:hover {
   background: rgba(59, 130, 246, 0.28);
@@ -3076,9 +3098,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #52525b;
-}
-.update-pill.has-update .update-pill-dot {
   background: #60a5fa;
   box-shadow: 0 0 8px rgba(96, 165, 250, 0.85);
 }
@@ -3156,10 +3175,10 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 }
 
 .settings-window {
-  width: 820px;
+  width: 960px;
   max-width: 95vw;
-  height: 620px;
-  max-height: 88vh;
+  height: 700px;
+  max-height: 90vh;
   background: #0b0b0e;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
@@ -3542,4 +3561,356 @@ body.vertical-mode .monitor-frame {
   padding: 4px 8px 5px;
   font-size: 11px;
   color: var(--text-muted);
+}
+
+/* ==================== GHANAIAN CHURCH PRO AUDIO SETUPS & A/B COMPARE ==================== */
+.tb-btn.dsp-on {
+  border: 1px solid rgba(59, 130, 246, 0.5);
+  background: var(--accent-soft);
+  color: #93c5fd;
+  white-space: nowrap;
+}
+.tb-btn.dsp-raw {
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+  white-space: nowrap;
+}
+#topDspBtn {
+  white-space: nowrap;
+  max-width: 185px;
+}
+#topDspBtn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ab-compare-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(59, 130, 246, 0.45);
+  background: rgba(59, 130, 246, 0.08);
+}
+.ab-compare-bar.is-bypassed {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.1);
+}
+.ab-compare-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ab-compare-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.ab-compare-sub {
+  font-size: 11.5px;
+  color: var(--text-soft);
+}
+.ab-compare-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ab-seg-group {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 6px;
+  background: #07070a;
+  border: 1px solid var(--border-strong);
+  gap: 2px;
+}
+.ab-seg-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.ab-seg-btn:hover { color: #ffffff; }
+.ab-seg-btn.active.pro {
+  background: var(--accent);
+  color: #ffffff;
+}
+.ab-seg-btn.active.raw {
+  background: #d97706;
+  color: #ffffff;
+}
+.hear-self-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.12);
+  color: #86efac;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.hear-self-btn:hover {
+  background: rgba(34, 197, 94, 0.22);
+  border-color: #22c55e;
+  color: #ffffff;
+}
+.hear-self-btn.on {
+  background: #16a34a;
+  border-color: #22c55e;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(34, 197, 94, 0.4);
+}
+
+.church-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 4px;
+}
+.church-preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.church-preset-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-card);
+}
+.church-preset-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35);
+}
+.cp-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.cp-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.cp-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: rgba(59, 130, 246, 0.2);
+  color: #93c5fd;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.cp-desc {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-soft);
+}
+
+/* ==================== PRISM LIVE MASTER-DETAIL ADD SOURCE STUDIO ==================== */
+.prism-add-modal {
+  width: 1020px;
+  max-width: 95vw;
+  height: 680px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+.prism-add-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  overflow: hidden;
+}
+.prism-add-sidebar {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+  background: #08080b;
+  min-height: 0;
+}
+.prism-add-search {
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.prism-add-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.prism-list-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.prism-list-title {
+  padding: 2px 8px 4px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+.prism-list-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s, color 0.1s, border-color 0.1s;
+}
+.prism-list-item:hover {
+  background: var(--bg-raised);
+  color: #ffffff;
+}
+.prism-list-item.active {
+  background: var(--accent-soft);
+  border-color: rgba(59, 130, 246, 0.5);
+  color: #ffffff;
+  font-weight: 600;
+}
+.prism-list-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.05);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.prism-list-item.active .prism-list-icon {
+  background: rgba(59, 130, 246, 0.25);
+  color: #93c5fd;
+}
+.prism-list-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prism-add-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  overflow-y: auto;
+  min-height: 0;
+  background: #0c0c10;
+}
+.prism-stage-box {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #060609;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.prism-stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 11px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: #09090d;
+}
+.prism-stage-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #ffffff;
+}
+.prism-stage-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 660 / 168;
+}
+.prism-tpl-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.prism-info-hero {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 36px 28px;
+  border-radius: 10px;
+  border: 1px dashed var(--border-strong);
+  background: rgba(10, 10, 14, 0.65);
+}
+.prism-info-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  color: #93c5fd;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.prism-info-icon svg { width: 26px; height: 26px; }
+.prism-info-group {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+.prism-info-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffffff;
+}
+.prism-info-desc {
+  margin: 0 0 6px;
+  max-width: 380px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-soft);
 }

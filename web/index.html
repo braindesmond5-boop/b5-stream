@@ -148,12 +148,18 @@
           <span>Studio Mode</span>
         </button>
 
-        <button id="updatePillBtn" class="update-pill" title="Check for Updates &amp; Reload Studio">
+        <span class="topbar-div"></span>
+
+        <button id="updatePillBtn" class="update-pill" title="Check for Updates" aria-label="Check for Updates">
+          <svg class="update-pill-icon" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16.5 10a6.5 6.5 0 1 1-1.6-4.3"/>
+            <path d="M16.5 3.8v3.4h-3.4"/>
+          </svg>
           <span class="update-pill-dot" aria-hidden="true"></span>
           <span id="updatePillLabel">Updates</span>
         </button>
 
-        <button id="helpBtn" class="tb-btn icon-only bordered" title="Pro Setup Guide &amp; Help (F1)" aria-label="Pro Setup Guide &amp; Help">
+        <button id="helpBtn" class="tb-btn icon-only" title="Pro Setup Guide &amp; Help (F1)" aria-label="Pro Setup Guide &amp; Help">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="10"/>
             <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
@@ -161,7 +167,7 @@
           </svg>
         </button>
 
-        <button id="settingsBtn" class="tb-btn icon-only bordered" title="Output &amp; Settings (,)" aria-label="Settings">
+        <button id="settingsBtn" class="tb-btn icon-only" title="Output &amp; Settings (,)" aria-label="Settings">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9">
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
@@ -789,6 +795,12 @@
           <!-- TAB 5: AUDIO (OBS GLOBAL AUDIO DEVICES, CONNECTED MICS + LIVE METER, DSP) -->
           <div id="dtab-audio" class="d-pane">
             <div class="field-row">
+              <div class="sw-section-title" style="margin:0">Ghanaian Church Pro Audio Setups (No Plugins Needed)</div>
+              <button id="settingsOpenDspBtn" class="hw-btn xs" type="button">Fine-Tune Sliders…</button>
+            </div>
+            <div id="settingsChurchAudioWrap"></div>
+
+            <div class="field-row" style="margin-top:8px">
               <div class="sw-section-title" style="margin:0">Global Audio Devices (OBS Style)</div>
               <div class="form-inline">
                 <button id="settingsOpenMicPrefsBtn" class="hw-btn xs" type="button" hidden>Open Mic Privacy</button>
@@ -931,9 +943,9 @@
   </div>
   <input id="importScenesFileInput" type="file" accept=".json,.b5scene.json" hidden />
 
-  <!-- PRISM / OBS-STYLE ADD SOURCE CATALOG DIALOG -->
+  <!-- PRISM / OBS-STYLE MASTER-DETAIL ADD SOURCE STUDIO DIALOG -->
   <div id="addSourceBackdrop" class="modal-backdrop" hidden>
-    <div class="hw-modal xxl" role="dialog" aria-modal="true" aria-labelledby="addSourceCatalogTitle">
+    <div class="hw-modal prism-add-modal" role="dialog" aria-modal="true" aria-labelledby="addSourceCatalogTitle">
       <div class="modal-header">
         <div class="modal-header-left">
           <h3 id="addSourceCatalogTitle">Add Source</h3>
@@ -943,16 +955,20 @@
           <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>
         </button>
       </div>
-      <div class="modal-body modal-scroll">
-        <div class="catalog-search-row">
-          <input id="sourceCatalogSearch" class="hw-input" placeholder="Search sources (e.g. camera, image, slideshow, media, text, rtsp)…" autocomplete="off" />
-        </div>
-        <div id="sourceCatalogGrid" class="source-catalog"></div>
+      <div class="prism-add-body">
+        <aside class="prism-add-sidebar">
+          <div class="prism-add-search">
+            <input id="sourceCatalogSearch" class="hw-input" placeholder="Search sources…" autocomplete="off" />
+          </div>
+          <div id="sourceCatalogGrid" class="prism-add-list"></div>
+        </aside>
+        <section id="sourceCatalogPreview" class="prism-add-preview"></section>
       </div>
       <div class="modal-footer">
-        <span class="field-hint">Tip: You can also drag &amp; drop any image, video, or audio file directly onto the monitor.</span>
+        <span class="field-hint">Click any source to preview · Double-click or click Add to insert into scene</span>
         <div class="modal-footer-right">
           <button id="cancelAddSourceBtn" class="hw-btn sm">Cancel</button>
+          <button id="confirmAddSourceBtn" class="hw-btn sm primary">+ Add to Scene</button>
         </div>
       </div>
     </div>

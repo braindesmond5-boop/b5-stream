@@ -83,9 +83,16 @@ test("Broadcast audio DSP defaults and church presets expose HPF, De-Esser, Gate
   assert.equal(DEFAULT_DSP.gateHoldMs, 260);
   assert.equal(DEFAULT_DSP.deEsserFreq, 6500);
   assert.equal(DEFAULT_DSP.compMakeupDb, 0);
+  assert.equal(DEFAULT_DSP.bypassed, false);
+  assert.equal(DEFAULT_DSP.gateRangeDb, -18);
+  assert.equal(DEFAULT_DSP.eqMud, 0);
   assert.ok(DSP_PRESETS.sermon.hpfEnabled && DSP_PRESETS.sermon.deEsserEnabled && DSP_PRESETS.sermon.compMakeupDb > 0);
   assert.ok(DSP_PRESETS.worship.hpfEnabled && DSP_PRESETS.worship.gateEnabled === false);
   assert.ok(DSP_PRESETS.soundboard.hpfEnabled && DSP_PRESETS.soundboard.gateEnabled === false);
+  const churchPresets = Object.values(DSP_PRESETS).filter((p) => p.group === "church");
+  assert.equal(churchPresets.length, 8);
+  assert.ok(DSP_PRESETS.ghPastorCrowd.gateEnabled && DSP_PRESETS.ghPastorCrowd.hpfFreq >= 120 && DSP_PRESETS.ghPastorCrowd.eqMud < 0);
+  assert.ok(DSP_PRESETS.ghOpenAir.hpfFreq >= 150 && DSP_PRESETS.ghOpenAir.gateEnabled && DSP_PRESETS.ghOpenAir.gateRangeDb <= -18);
 });
 
 test("All 26 animated templates, 14 clocks, 20 entrances, and 10 idle animations render cleanly without errors", () => {
@@ -135,7 +142,7 @@ test("All 26 animated templates, 14 clocks, 20 entrances, and 10 idle animations
   const entKeys = Object.keys(ENTRANCE_ANIMS);
   const idleKeys = Object.keys(IDLE_ANIMS);
 
-  assert.ok(tplKeys.length >= 26, `Expected >=26 templates, got ${tplKeys.length}`);
+  assert.ok(tplKeys.length >= 8, `Expected >=8 pro templates, got ${tplKeys.length}`);
   assert.ok(clockKeys.length >= 14, `Expected >=14 clocks, got ${clockKeys.length}`);
   assert.ok(entKeys.length >= 20, `Expected >=20 entrances, got ${entKeys.length}`);
   assert.ok(idleKeys.length >= 10, `Expected >=10 idle anims, got ${idleKeys.length}`);

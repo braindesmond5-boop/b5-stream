@@ -507,6 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     let sharedProcessPool = WKProcessPool()
     var projectorWindows: [String: NSWindow] = [:]
     var projectorWebViews: [String: WKWebView] = [:]
+    var appNapToken: NSObjectProtocol?
     var serverProc: Process?
     var navRetries = 0
     private var bootGeneration: UInt64 = 0
@@ -524,16 +525,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private let capturesLock = NSLock()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        appNapToken = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .latencyCritical],
+            reason: "Keep live broadcast compositor and projectors animating when occluded"
+        )
         enableVirtualAndMuxedDevices()
         let config = WKWebViewConfiguration()
         config.processPool = sharedProcessPool
         config.websiteDataStore = .default()
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name: "b5Native")
+        let launchAtMs = Int64(Date().timeIntervalSince1970 * 1000)
         config.userContentController.addUserScript(WKUserScript(
             source: """
             document.documentElement.classList.add('mac-native');
             window.__B5_NATIVE__ = true;
+            window.__B5_APP_LAUNCH_AT__ = \(launchAtMs);
             """,
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
 
@@ -715,6 +722,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             resolveJsRequest(reqId: reqId, payload: ["ok": true])
             restartServerAndReload()
 
+        case "relaunchApp":
+            stopAllCaptures()
+            resolveJsRequest(reqId: reqId, payload: ["ok": true])
+            relaunchNativeApp()
+
         case "listScreens":
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
@@ -737,6 +749,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             DispatchQueue.main.async { [weak self] in
                 self?.closeProjectorWindow(feed: feed)
                 self?.resolveJsRequest(reqId: reqId, payload: ["ok": true])
+            }
+
+        case "toggleProjectorFullscreen":
+            let feed = (body["feed"] as? String) == "preview" ? "preview" : "program"
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                let nowFs = self.toggleProjectorFullscreen(feed: feed)
+                self.resolveJsRequest(reqId: reqId, payload: ["ok": true, "fullscreen": nowFs])
             }
 
         default:
@@ -1165,7 +1185,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             fsWin.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 1)
             fsWin.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             fsWin.backgroundColor = .black
-            fsWin.isOpaque = true
+            // Keep alpha < 1.0 & isOpaque = false so macOS WindowServer never marks the Studio window
+            // underneath as occluded (which would otherwise pause WebKit <video> decoding on single-screen setups).
+            fsWin.isOpaque = false
+            fsWin.alphaValue = 0.996
             fsWin.hasShadow = false
             fsWin.isReleasedWhenClosed = false
             win = fsWin
@@ -1179,6 +1202,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             wWin.title = feed == "preview" ? "B5 Stream — Preview Projector" : "B5 Stream — Program Projector"
             wWin.appearance = NSAppearance(named: .darkAqua)
             wWin.backgroundColor = .black
+            // Disable separate-Space macOS fullscreen so clicking Fullscreen (F) uses non-occluding in-Space fullscreen
+            wWin.collectionBehavior = [.fullScreenNone]
             wWin.isReleasedWhenClosed = false
             if let screen = targetScreen {
                 let sf = screen.visibleFrame
@@ -1203,6 +1228,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
         let screenName = targetScreen?.localizedName ?? "Display"
         return ["ok": true, "feed": feed, "mode": mode, "screenName": screenName]
+    }
+
+    private func toggleProjectorFullscreen(feed: String) -> Bool {
+        guard let existing = projectorWindows[feed] else { return false }
+        let currentlyBorderless = existing.styleMask == [.borderless]
+        let currentScreen = existing.screen ?? NSScreen.main
+        let targetDisplayId = currentScreen.map { screenDisplayId($0) } ?? 0
+        let nextMode = currentlyBorderless ? "windowed" : "fullscreen"
+        _ = openProjectorWindow(feed: feed, mode: nextMode, displayId: targetDisplayId)
+        return nextMode == "fullscreen"
     }
 
     private func closeProjectorWindow(feed: String) {
@@ -1305,6 +1340,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         DispatchQueue.main.async {
             let req = URLRequest(url: studioURL, cachePolicy: .reloadIgnoringLocalCacheData)
             self.web.load(req)
+        }
+    }
+
+    func relaunchNativeApp() {
+        let bundlePath = Bundle.main.bundlePath
+        DispatchQueue.main.async {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", "sleep 0.7; open -n \"$1\"", "--", bundlePath]
+            try? p.run()
+            NSApp.terminate(nil)
         }
     }
 

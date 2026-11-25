@@ -50,20 +50,24 @@
     const waiting = document.getElementById("waiting");
     const ch = new BroadcastChannel("b5-stream-projector");
 
+    const fsBtn = document.getElementById("fsBtn");
     if (isFullscreenMode && window.__B5_NATIVE__) {
-      document.getElementById("fsBtn").style.display = "none";
+      fsBtn.textContent = "Windowed (F)";
     }
 
     let decoding = false;
+    let decodeStartedAt = 0;
     ch.onmessage = (ev) => {
       const msg = ev.data;
-      if (!msg || msg.type !== "frame" || decoding) return;
+      if (!msg || msg.type !== "frame") return;
+      if (decoding && (performance.now() - decodeStartedAt) < 400) return;
       if ((msg.feed || "program") !== feed) return;
       if (msg.w && msg.h && (canvas.width !== msg.w || canvas.height !== msg.h)) {
         canvas.width = msg.w;
         canvas.height = msg.h;
       }
       decoding = true;
+      decodeStartedAt = performance.now();
       const img = new Image();
       img.onload = () => {
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
@@ -84,6 +88,10 @@
       }
     };
     const toggleFs = () => {
+      if (window.webkit?.messageHandlers?.b5Native) {
+        window.webkit.messageHandlers.b5Native.postMessage({ action: "toggleProjectorFullscreen", feed, reqId: "" });
+        return;
+      }
       if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
       else document.exitFullscreen().catch(() => {});
     };

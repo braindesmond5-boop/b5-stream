@@ -9,6 +9,8 @@
 //                                                                                     -> ITU-R BS.1770-4 K-Weighted LUFS Meter
 
 export const DEFAULT_DSP = Object.freeze({
+  bypassed: false,     // One-click A/B compare: true = raw unprocessed sound (preserves all settings!)
+  activePreset: "",    // Tracks currently selected preset key for UI highlight
   gainDb: 0,           // -12 .. +18 dB preamp trim
   syncOffsetMs: 0,     // 0 .. 500 ms lip-sync delay
   pan: 0,              // -1 (L) .. +1 (R)
@@ -18,15 +20,17 @@ export const DEFAULT_DSP = Object.freeze({
   hpfEnabled: false,   // High-Pass / Rumble Filter (strips HVAC, pulpit thumps, proximity mud)
   hpfFreq: 85,         // 40 .. 200 Hz
   eqEnabled: false,
-  eqLow: 0,            // -12 .. +12 dB @ 120 Hz
-  eqMid: 0,            // -12 .. +12 dB @ 1.2 kHz
-  eqHigh: 0,           // -12 .. +12 dB @ 8 kHz
+  eqLow: 0,            // -12 .. +12 dB @ 120 Hz (Warmth / Rumble)
+  eqMud: 0,            // -12 .. +6 dB @ 280 Hz (Concrete Hall Boxiness / Mud Cut)
+  eqMid: 0,            // -12 .. +12 dB @ 2.5 kHz (Vocal Presence / Speech Clarity)
+  eqHigh: 0,           // -12 .. +12 dB @ 8 kHz (Air / Brightness)
   deEsserEnabled: false,
   deEsserAmount: 5,    // 1 .. 10 dB max dynamic sibilance cut
   deEsserFreq: 6500,   // 4500 .. 9000 Hz
   gateEnabled: false,
   gateThresholdDb: -42, // -60 .. -10 dBFS
   gateHoldMs: 260,     // 80 .. 600 ms hold time so syllables never chop
+  gateRangeDb: -18,    // -60 .. -6 dB smooth downward-expander floor (avoids dead-silence pumping)
   compEnabled: false,
   compThresholdDb: -18, // -40 .. 0 dB
   compRatio: 4,         // 1 .. 16
@@ -36,16 +40,117 @@ export const DEFAULT_DSP = Object.freeze({
 });
 
 export const DSP_PRESETS = {
+  // === 8 Ready-Made Ghanaian Church Pro Audio Setups (Broadcast-Grade · Instant Studio Polish · No Plugins Needed) ===
+  ghPastorCrowd: {
+    label: "GH Pastor · Busy Crowd",
+    group: "church",
+    badge: "Most Popular",
+    desc: "Pastor preaching while people talk in the background, kids & chairs. Cuts boxy room mud, pushes voice forward & suppresses crowd.",
+    hpfEnabled: true, hpfFreq: 130,
+    eqEnabled: true, eqLow: -3.5, eqMud: -5.5, eqMid: 4.5, eqHigh: 3.5,
+    deEsserEnabled: true, deEsserAmount: 6.0, deEsserFreq: 6200,
+    gateEnabled: true, gateThresholdDb: -42, gateHoldMs: 250, gateRangeDb: -18,
+    compEnabled: true, compThresholdDb: -28, compRatio: 5.0, compMakeupDb: 6.5,
+    gainDb: 3.5, mono: true
+  },
+  ghPastorFire: {
+    label: "GH Preaching · Shout & Whisper",
+    group: "church",
+    badge: "Dynamic",
+    desc: "Passionate preaching from soft prayer to loud declarations ('Amen!' / 'Fire!') — thick radio leveling with zero clipping.",
+    hpfEnabled: true, hpfFreq: 115,
+    eqEnabled: true, eqLow: 1.5, eqMud: -4.5, eqMid: 4.0, eqHigh: 3.0,
+    deEsserEnabled: true, deEsserAmount: 7.0, deEsserFreq: 6000,
+    gateEnabled: true, gateThresholdDb: -44, gateHoldMs: 280, gateRangeDb: -16,
+    compEnabled: true, compThresholdDb: -32, compRatio: 7.0, compMakeupDb: 8.0,
+    gainDb: 3.0, mono: true
+  },
+  ghEchoHall: {
+    label: "Concrete / Tiled Echo Hall",
+    group: "church",
+    badge: "Anti-Echo",
+    desc: "Untreated concrete or tiled church hall — deep -7 dB hollow boom cut + fast gate to tighten slap-back reverb tails.",
+    hpfEnabled: true, hpfFreq: 145,
+    eqEnabled: true, eqLow: -4.5, eqMud: -7.0, eqMid: 4.0, eqHigh: -2.0,
+    deEsserEnabled: true, deEsserAmount: 5.5, deEsserFreq: 5800,
+    gateEnabled: true, gateThresholdDb: -40, gateHoldMs: 180, gateRangeDb: -20,
+    compEnabled: true, compThresholdDb: -26, compRatio: 3.5, compMakeupDb: 5.0,
+    gainDb: 2.5, mono: true
+  },
+  ghOpenAir: {
+    label: "Open-Air · Fan & Generator",
+    group: "church",
+    badge: "Max Noise Cut",
+    desc: "Canopy, open windows, standing fans, street/trotro noise, or generator hum — 165 Hz rumble wipe + -22 dB background cut.",
+    hpfEnabled: true, hpfFreq: 165,
+    eqEnabled: true, eqLow: -6.0, eqMud: -6.0, eqMid: 5.0, eqHigh: 1.5,
+    deEsserEnabled: true, deEsserAmount: 5.5, deEsserFreq: 6200,
+    gateEnabled: true, gateThresholdDb: -38, gateHoldMs: 200, gateRangeDb: -22,
+    compEnabled: true, compThresholdDb: -28, compRatio: 4.5, compMakeupDb: 6.0,
+    gainDb: 3.0, mono: true
+  },
+  ghBudgetMic: {
+    label: "Laptop / Budget Wired Mic",
+    group: "church",
+    badge: "No Mixer",
+    desc: "Transforms a thin laptop, earphone, or cheap wired mic into a full, warm, upfront broadcast voice with zero soundboard.",
+    hpfEnabled: true, hpfFreq: 110,
+    eqEnabled: true, eqLow: 3.5, eqMud: -5.0, eqMid: 3.5, eqHigh: 4.5,
+    deEsserEnabled: true, deEsserAmount: 5.5, deEsserFreq: 6500,
+    gateEnabled: true, gateThresholdDb: -44, gateHoldMs: 260, gateRangeDb: -16,
+    compEnabled: true, compThresholdDb: -30, compRatio: 5.0, compMakeupDb: 7.5,
+    gainDb: 4.5, mono: true
+  },
+  ghSmallMixer: {
+    label: "Small Church PA / Mixer Feed",
+    group: "church",
+    badge: "Line-In / USB",
+    desc: "Broadcast polish for audio coming from a small church PA mixer — cleans mud, adds sparkle, and locks loudness for YouTube/FB.",
+    hpfEnabled: true, hpfFreq: 80,
+    eqEnabled: true, eqLow: 1.5, eqMud: -3.5, eqMid: 2.5, eqHigh: 3.0,
+    deEsserEnabled: true, deEsserAmount: 4.5, deEsserFreq: 6800,
+    gateEnabled: true, gateThresholdDb: -48, gateHoldMs: 320, gateRangeDb: -14,
+    compEnabled: true, compThresholdDb: -24, compRatio: 3.5, compMakeupDb: 4.5,
+    gainDb: 1.5, mono: true
+  },
+  ghPraiseWorship: {
+    label: "GH Praise & Worship (Drums/Choir)",
+    group: "church",
+    badge: "Music + Choir",
+    desc: "Live drums, keyboard, clapping & choir — punchy warm low-end, shimmering choir highs, glue compression, zero gate chopping.",
+    hpfEnabled: true, hpfFreq: 55,
+    eqEnabled: true, eqLow: 3.0, eqMud: -2.5, eqMid: 2.0, eqHigh: 3.5,
+    deEsserEnabled: true, deEsserAmount: 4.0, deEsserFreq: 7000,
+    gateEnabled: false, gateThresholdDb: -52, gateHoldMs: 320, gateRangeDb: -12,
+    compEnabled: true, compThresholdDb: -22, compRatio: 3.0, compMakeupDb: 4.0,
+    gainDb: 1.5, mono: false
+  },
+  ghPrayerSoft: {
+    label: "Quiet Prayer / Bible Reading",
+    group: "church",
+    badge: "Soft Voice",
+    desc: "Rich, intimate broadcast warmth that lifts soft prayer, intercession, and scripture reading clearly without chopping quiet words.",
+    hpfEnabled: true, hpfFreq: 95,
+    eqEnabled: true, eqLow: 4.0, eqMud: -3.5, eqMid: 3.0, eqHigh: 3.5,
+    deEsserEnabled: true, deEsserAmount: 4.5, deEsserFreq: 6500,
+    gateEnabled: true, gateThresholdDb: -50, gateHoldMs: 360, gateRangeDb: -12,
+    compEnabled: true, compThresholdDb: -32, compRatio: 4.0, compMakeupDb: 8.5,
+    gainDb: 4.5, mono: true
+  },
+
+  // === Classic General Broadcast Presets ===
   flat: {
-    label: "Flat (Bypass)",
+    label: "Flat (Reset All)",
+    group: "general",
     hpfEnabled: false, hpfFreq: 85,
     eqEnabled: false, eqLow: 0, eqMid: 0, eqHigh: 0,
     deEsserEnabled: false, deEsserAmount: 5, deEsserFreq: 6500,
     gateEnabled: false, gateHoldMs: 260,
-    compEnabled: false, compMakeupDb: 0, gainDb: 0
+    compEnabled: false, compMakeupDb: 0, gainDb: 0, mono: false
   },
   sermon: {
     label: "Pastor / Sermon",
+    group: "general",
     hpfEnabled: true, hpfFreq: 95,
     eqEnabled: true, eqLow: -1.5, eqMid: 2.5, eqHigh: 2.0,
     deEsserEnabled: true, deEsserAmount: 5, deEsserFreq: 6500,
@@ -55,6 +160,7 @@ export const DSP_PRESETS = {
   },
   worship: {
     label: "Live Worship Band",
+    group: "general",
     hpfEnabled: true, hpfFreq: 45,
     eqEnabled: true, eqLow: 1.0, eqMid: 0.5, eqHigh: 1.5,
     deEsserEnabled: false, deEsserAmount: 3, deEsserFreq: 7000,
@@ -64,6 +170,7 @@ export const DSP_PRESETS = {
   },
   soundboard: {
     label: "Sanctuary Soundboard",
+    group: "general",
     hpfEnabled: true, hpfFreq: 60,
     eqEnabled: false, eqLow: 0, eqMid: 0, eqHigh: 0,
     deEsserEnabled: true, deEsserAmount: 3, deEsserFreq: 6800,
@@ -73,6 +180,7 @@ export const DSP_PRESETS = {
   },
   podcast: {
     label: "Warm Broadcast",
+    group: "general",
     hpfEnabled: true, hpfFreq: 80,
     eqEnabled: true, eqLow: 2.5, eqMid: -0.5, eqHigh: 2.5,
     deEsserEnabled: true, deEsserAmount: 4.5, deEsserFreq: 6500,
@@ -82,6 +190,7 @@ export const DSP_PRESETS = {
   },
   noisyRoom: {
     label: "Noisy Room / Laptop",
+    group: "general",
     hpfEnabled: true, hpfFreq: 115,
     eqEnabled: true, eqLow: -4.0, eqMid: 2.0, eqHigh: 0.5,
     deEsserEnabled: true, deEsserAmount: 5, deEsserFreq: 6200,
@@ -254,6 +363,7 @@ export class AudioMixer {
 
   hasActiveDsp(id) {
     const d = this.channelDsp.get(id) || DEFAULT_DSP;
+    if (d.bypassed) return false;
     const mMode = this._resolveMonitorMode(d);
     return Boolean(
       d.hpfEnabled || d.eqEnabled || d.deEsserEnabled || d.gateEnabled || d.compEnabled || d.duckEnabled ||
@@ -299,6 +409,16 @@ export class AudioMixer {
     const safeVol = finiteClamp(volume, 0, 1.5, 1);
 
     const preGain = ctx.createGain();
+    // WebKit-safe static Mono/Stereo crossfade: NEVER mutate channelCount/channelCountMode on a live node
+    // (mutating channelCount on a live GainNode in Safari/WKWebView silently breaks the audio graph!).
+    const stereoDryGain = ctx.createGain();
+    stereoDryGain.gain.value = 1;
+    const monoBus = ctx.createGain();
+    monoBus.channelCount = 1;
+    monoBus.channelCountMode = "explicit";
+    const monoWetGain = ctx.createGain();
+    monoWetGain.gain.value = 0;
+
     const delay = ctx.createDelay(0.6);
 
     // 1. High-Pass / Rumble Filter (2nd-order Butterworth; bypassed at 10 Hz when off)
@@ -307,15 +427,20 @@ export class AudioMixer {
     hpf.frequency.value = 10;
     hpf.Q.value = 0.707;
 
-    // 2. 3-Band Broadcast EQ
+    // 2. 4-Band Broadcast EQ (Low 120Hz, Room Mud Cut 280Hz, Vocal Presence 2.5kHz, Air 8kHz)
     const eqLow = ctx.createBiquadFilter();
     eqLow.type = "lowshelf";
     eqLow.frequency.value = 120;
 
+    const eqMud = ctx.createBiquadFilter();
+    eqMud.type = "peaking";
+    eqMud.frequency.value = 280;
+    eqMud.Q.value = 1.2;
+
     const eqMid = ctx.createBiquadFilter();
     eqMid.type = "peaking";
-    eqMid.frequency.value = 1200;
-    eqMid.Q.value = 1.1;
+    eqMid.frequency.value = 2500;
+    eqMid.Q.value = 1.0;
 
     const eqHigh = ctx.createBiquadFilter();
     eqHigh.type = "highshelf";
@@ -367,10 +492,15 @@ export class AudioMixer {
     monitorGain.gain.value = 0;
 
     sourceNode.connect(preGain);
-    preGain.connect(delay);
+    preGain.connect(stereoDryGain);
+    stereoDryGain.connect(delay);
+    preGain.connect(monoBus);
+    monoBus.connect(monoWetGain);
+    monoWetGain.connect(delay);
     delay.connect(hpf);
     hpf.connect(eqLow);
-    eqLow.connect(eqMid);
+    eqLow.connect(eqMud);
+    eqMud.connect(eqMid);
     eqMid.connect(eqHigh);
     eqHigh.connect(deEsserDetect);
     deEsserDetect.connect(deEsserAnalyser);
@@ -396,9 +526,13 @@ export class AudioMixer {
       id,
       source: sourceNode,
       preGain,
+      stereoDryGain,
+      monoBus,
+      monoWetGain,
       delay,
       hpf,
       eqLow,
+      eqMud,
       eqMid,
       eqHigh,
       deEsserDetect,
@@ -437,34 +571,41 @@ export class AudioMixer {
 
   _applyDspToNodes(ch, dsp) {
     const t = this.ctx.currentTime;
-    ch.preGain.gain.setTargetAtTime(dbToLinear(dsp.gainDb), t, 0.015);
-    // Apply mono downmix BEFORE StereoPannerNode so panning still works on mono-summed mics!
-    ch.preGain.channelCount = dsp.mono ? 1 : 2;
-    ch.preGain.channelCountMode = dsp.mono ? "explicit" : "max";
+    const bypassed = Boolean(dsp.bypassed);
+    ch.preGain.gain.setTargetAtTime(bypassed ? 1 : dbToLinear(dsp.gainDb), t, 0.015);
+    // Crossfade static mono/stereo paths cleanly (never mutate channelCount on a live WebKit node)
+    const useMono = !bypassed && Boolean(dsp.mono);
+    if (ch.stereoDryGain && ch.monoWetGain) {
+      ch.stereoDryGain.gain.setTargetAtTime(useMono ? 0 : 1, t, 0.015);
+      ch.monoWetGain.gain.setTargetAtTime(useMono ? 1 : 0, t, 0.015);
+    }
 
     ch.delay.delayTime.setTargetAtTime(finiteClamp((Number(dsp.syncOffsetMs) || 0) / 1000, 0, 0.5, 0), t, 0.02);
 
     if (ch.hpf) {
-      const hpfHz = dsp.hpfEnabled ? finiteClamp(dsp.hpfFreq, 40, 200, 85) : 10;
+      const hpfHz = (!bypassed && dsp.hpfEnabled) ? finiteClamp(dsp.hpfFreq, 40, 200, 85) : 10;
       ch.hpf.frequency.setTargetAtTime(hpfHz, t, 0.02);
     }
 
-    ch.eqLow.gain.setTargetAtTime(dsp.eqEnabled ? finiteClamp(dsp.eqLow, -24, 24, 0) : 0, t, 0.02);
-    ch.eqMid.gain.setTargetAtTime(dsp.eqEnabled ? finiteClamp(dsp.eqMid, -24, 24, 0) : 0, t, 0.02);
-    ch.eqHigh.gain.setTargetAtTime(dsp.eqEnabled ? finiteClamp(dsp.eqHigh, -24, 24, 0) : 0, t, 0.02);
+    ch.eqLow.gain.setTargetAtTime((!bypassed && dsp.eqEnabled) ? finiteClamp(dsp.eqLow, -24, 24, 0) : 0, t, 0.02);
+    if (ch.eqMud) {
+      ch.eqMud.gain.setTargetAtTime((!bypassed && dsp.eqEnabled) ? finiteClamp(dsp.eqMud, -18, 12, 0) : 0, t, 0.02);
+    }
+    ch.eqMid.gain.setTargetAtTime((!bypassed && dsp.eqEnabled) ? finiteClamp(dsp.eqMid, -24, 24, 0) : 0, t, 0.02);
+    ch.eqHigh.gain.setTargetAtTime((!bypassed && dsp.eqEnabled) ? finiteClamp(dsp.eqHigh, -24, 24, 0) : 0, t, 0.02);
 
     if (ch.deEsserDetect && ch.deEsserFilter) {
       const deFreq = finiteClamp(dsp.deEsserFreq, 4500, 9000, 6500);
       ch.deEsserDetect.frequency.setTargetAtTime(deFreq, t, 0.02);
       ch.deEsserFilter.frequency.setTargetAtTime(deFreq, t, 0.02);
-      if (!dsp.deEsserEnabled) {
+      if (bypassed || !dsp.deEsserEnabled) {
         ch.deEsserReductionDb = 0;
         ch._lastDeEssGain = 0;
         ch.deEsserFilter.gain.setTargetAtTime(0, t, 0.02);
       }
     }
 
-    if (dsp.compEnabled) {
+    if (!bypassed && dsp.compEnabled) {
       ch.comp.threshold.setTargetAtTime(finiteClamp(dsp.compThresholdDb, -100, 0, -18), t, 0.02);
       ch.comp.ratio.setTargetAtTime(finiteClamp(dsp.compRatio, 1, 20, 4), t, 0.02);
       ch.comp.knee.setTargetAtTime(6, t, 0.02);
@@ -485,7 +626,7 @@ export class AudioMixer {
       ch.panner.pan.setTargetAtTime(finiteClamp(dsp.pan, -1, 1, 0), t, 0.015);
     }
 
-    if (!dsp.gateEnabled) {
+    if (bypassed || !dsp.gateEnabled) {
       ch.gateOpen = true;
       if (ch._lastGateTarget !== 1) {
         ch._lastGateTarget = 1;
@@ -527,26 +668,30 @@ export class AudioMixer {
 
       for (const [id, ch] of this.channels.entries()) {
         const dsp = this.channelDsp.get(id) || DEFAULT_DSP;
+        const bypassed = Boolean(dsp.bypassed);
 
-        // Dynamic Split-Band De-Esser (tames harsh 5-9 kHz sibilance when it spikes above overall vocal body)
-        if (dsp.deEsserEnabled && ch.deEsserAnalyser && ch.deEsserFilter) {
+        // Dynamic Split-Band De-Esser (fast 6ms attack / smooth 55ms release on harsh 5-9 kHz sibilance)
+        if (!bypassed && dsp.deEsserEnabled && ch.deEsserAnalyser && ch.deEsserFilter) {
           const sibDb = this._sampleRmsDb(ch.deEsserAnalyser, ch.deEsserData);
           const maxCut = finiteClamp(dsp.deEsserAmount, 1, 10, 5);
-          const triggerDb = -34;
+          const triggerDb = -44;
           let targetCut = 0;
           if (sibDb > triggerDb) {
             const excess = Math.min(18, sibDb - triggerDb);
             targetCut = -Math.min(maxCut, (excess / 12) * maxCut);
           }
           ch.deEsserReductionDb = targetCut;
-          if (Math.abs((ch._lastDeEssGain || 0) - targetCut) > 0.15) {
+          const prevDeEss = ch._lastDeEssGain || 0;
+          if (Math.abs(prevDeEss - targetCut) > 0.15) {
+            const isAttacking = targetCut < prevDeEss;
             ch._lastDeEssGain = targetCut;
-            ch.deEsserFilter.gain.setTargetAtTime(targetCut, t, targetCut < (ch._lastDeEssGain || 0) ? 0.008 : 0.06);
+            ch.deEsserFilter.gain.setTargetAtTime(targetCut, t, isAttacking ? 0.006 : 0.055);
           }
         }
 
-        // Real-time Noise Gate envelope with configurable hold time so pauses between syllables never chop off speech
-        if (dsp.gateEnabled) {
+        // Smooth Broadcast Downward Expander / Noise Gate (fast 4ms attack so first consonants never clip,
+        // range-limited floor so background chatter drops naturally without dead-silence pumping)
+        if (!bypassed && dsp.gateEnabled) {
           const rmsDb = this._sampleRmsDb(ch.preAnalyser, ch.preData);
           ch.lastRmsDb = rmsDb;
           const nowMs = performance.now();
@@ -561,10 +706,11 @@ export class AudioMixer {
           } else if (nowMs >= (ch.gateHoldUntil || 0)) {
             ch.gateOpen = false;
           }
-          const gateTarget = ch.gateOpen ? 1 : 0.0001;
-          if (ch._lastGateTarget !== gateTarget) {
+          const rangeDb = finiteClamp(dsp.gateRangeDb, -60, -6, -18);
+          const gateTarget = ch.gateOpen ? 1 : dbToLinear(rangeDb);
+          if (Math.abs((ch._lastGateTarget ?? 1) - gateTarget) > 0.0005) {
             ch._lastGateTarget = gateTarget;
-            ch.gateGain.gain.setTargetAtTime(gateTarget, t, ch.gateOpen ? 0.01 : 0.15);
+            ch.gateGain.gain.setTargetAtTime(gateTarget, t, ch.gateOpen ? 0.004 : 0.12);
           }
         }
 
@@ -583,7 +729,7 @@ export class AudioMixer {
       if (this.kAnalyser && this.kData) {
         const ms = this._sampleMeanSquare(this.kAnalyser, this.kData);
         this._lufsWindow.push(ms);
-        if (this._lufsWindow.length > 85) this._lufsWindow.shift(); // ~3.0 seconds @ 35 ms ticks
+        if (this._lufsWindow.length > 200) this._lufsWindow.shift(); // ~3.0 seconds @ 15 ms ticks
         let sum = 0;
         for (let i = 0; i < this._lufsWindow.length; i++) sum += this._lufsWindow[i];
         const avgMs = this._lufsWindow.length ? sum / this._lufsWindow.length : 0;
@@ -597,7 +743,7 @@ export class AudioMixer {
           this._integratedLufs = -0.691 + 10 * Math.log10(this._lufsIntSum / this._lufsIntCount);
         }
       }
-    }, 35);
+    }, 15);
   }
 
   _sampleMeanSquare(analyser, dataObj) {
@@ -649,21 +795,29 @@ export class AudioMixer {
     if (!analyser || !dataObj) return -Infinity;
     const buf = dataObj.buf;
     let sum = 0;
+    let peak = 0;
     if (dataObj.isFloat) {
       analyser.getFloatTimeDomainData(buf);
       for (let i = 0; i < buf.length; i++) {
         const v = buf[i];
+        const a = Math.abs(v);
+        if (a > peak) peak = a;
         sum += v * v;
       }
     } else {
       analyser.getByteTimeDomainData(buf);
       for (let i = 0; i < buf.length; i++) {
         const v = (buf[i] - 128) / 128;
+        const a = Math.abs(v);
+        if (a > peak) peak = a;
         sum += v * v;
       }
     }
     const rms = Math.sqrt(sum / buf.length);
-    return rms > 1e-6 ? 20 * Math.log10(rms) : -Infinity;
+    // Blend RMS with -6 dB peak-weighted detector so normal speech & starting consonants
+    // reliably open the gate even on quieter laptop/headset mics
+    const level = Math.max(rms, peak * 0.5);
+    return level > 1e-6 ? 20 * Math.log10(level) : -Infinity;
   }
 
   attachStream(id, mediaStream, { volume = 1, muted = false } = {}) {

@@ -48,6 +48,14 @@ function computeDirHash(dir) {
 }
 
 const BOOT_SERVER_HASH = computeDirHash(SERVER_DIR);
+const NATIVE_APP_BIN = path.join(os.homedir(), "Applications", "B5 Stream.app", "Contents", "MacOS", "B5Stream");
+function getNativeAppBuiltAt() {
+  try {
+    return Math.floor(fs.statSync(NATIVE_APP_BIN).mtimeMs);
+  } catch {
+    return 0;
+  }
+}
 function getUpdateSnapshot() {
   const webHash = computeDirHash(WEB_DIR);
   const serverHash = computeDirHash(SERVER_DIR);
@@ -56,6 +64,7 @@ function getUpdateSnapshot() {
     webHash,
     serverHash,
     serverChanged: serverHash !== BOOT_SERVER_HASH,
+    appBuiltAt: getNativeAppBuiltAt(),
     checkedAt: Date.now()
   };
 }
@@ -880,7 +889,7 @@ function scheduleUpdateBroadcast(changedFile) {
   updateDebounce = setTimeout(() => {
     updateDebounce = null;
     const snap = getUpdateSnapshot();
-    const sig = `${snap.webHash}:${snap.serverHash}`;
+    const sig = `${snap.webHash}:${snap.serverHash}:${snap.appBuiltAt}`;
     if (sig === lastBroadcastSig) return;
     lastBroadcastSig = sig;
     const payload = JSON.stringify({ type: "update-available", ...snap, changedFile: changedFile || "" });
@@ -900,6 +909,19 @@ for (const dir of [WEB_DIR, SERVER_DIR]) {
     updateWatchers.push(w);
   } catch { /* fs.watch unsupported in some environments; manual Check for Updates still works */ }
 }
+// Watch ~/Applications for rebuilt B5 Stream.app native binary
+try {
+  const appsDir = path.join(os.homedir(), "Applications");
+  if (fs.existsSync(appsDir)) {
+    const aw = fs.watch(appsDir, (_event, filename) => {
+      if (String(filename || "") === "B5 Stream.app") {
+        scheduleUpdateBroadcast("B5 Stream.app");
+      }
+    });
+    aw.on("error", () => {});
+    updateWatchers.push(aw);
+  }
+} catch { /* ignore */ }
 
 // Graceful shutdown — ensures FFmpeg, Netcams, Replay exports, and caffeinate are never orphaned
 let shuttingDown = false;
