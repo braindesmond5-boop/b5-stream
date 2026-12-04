@@ -39,9 +39,16 @@ try {
     Invoke-WebRequest -Uri $RepoZip -OutFile $zipPath -UseBasicParsing
 
     Write-Host "Extracting..." -ForegroundColor Cyan
-    Expand-Archive -Path $zipPath -DestinationPath $TempDir -Force
-    $extracted = Get-ChildItem -Path $TempDir -Directory | Select-Object -First 1
-    if (-not $extracted) { throw "Archive extraction failed." }
+    $extractDir = Join-Path $TempDir "extracted"
+    New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+    Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+    if (Test-Path (Join-Path $extractDir "package.json")) {
+        $sourceDir = $extractDir
+    } else {
+        $topDir = Get-ChildItem -Path $extractDir -Directory | Select-Object -First 1
+        if (-not $topDir) { throw "Archive extraction failed." }
+        $sourceDir = $topDir.FullName
+    }
 
     # Preserve existing user data/ folder on upgrades
     $dataBackup = $null
@@ -55,7 +62,7 @@ try {
         Remove-Item -Path $InstallDir -Recurse -Force
     }
     New-Item -ItemType Directory -Path (Split-Path $InstallDir -Parent) -Force | Out-Null
-    Move-Item -Path $extracted.FullName -Destination $InstallDir
+    Move-Item -Path $sourceDir -Destination $InstallDir
 
     if ($dataBackup -and (Test-Path $dataBackup)) {
         Copy-Item -Path $dataBackup -Destination (Join-Path $InstallDir "data") -Recurse -Force

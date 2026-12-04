@@ -786,6 +786,45 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { dir, files });
     }
 
+    if (pathname === "/win" && req.method === "GET") {
+      const host = String(req.headers.host || `${getLanIp()}:${PORT}`);
+      const scriptPath = path.join(ROOT, "windows", "install.ps1");
+      if (!fs.existsSync(scriptPath)) {
+        res.writeHead(404);
+        return res.end("Windows installer not found");
+      }
+      const script = fs.readFileSync(scriptPath, "utf8").replace(
+        /\$RepoZip\s*=\s*"[^"]*"/,
+        `$RepoZip = "http://${host}/win.zip"`
+      );
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+      return res.end(script);
+    }
+
+    if (pathname === "/win.zip" && req.method === "GET") {
+      const zipPath = path.join(os.tmpdir(), "b5stream-win-bundle.zip");
+      try { fs.unlinkSync(zipPath); } catch { /* ignore */ }
+      await new Promise((resolve, reject) => {
+        const z = spawn("zip", [
+          "-rq", zipPath,
+          "package.json", "package-lock.json", "README.md",
+          "server", "web", "windows", "test",
+          "-x", "windows/bin/*", "*.DS_Store"
+        ], { cwd: ROOT, stdio: "ignore" });
+        z.on("error", reject);
+        z.on("close", (code) => code === 0 ? resolve() : reject(new Error(`zip exited ${code}`)));
+      });
+      const buf = fs.readFileSync(zipPath);
+      try { fs.unlinkSync(zipPath); } catch { /* ignore */ }
+      res.writeHead(200, {
+        "Content-Type": "application/zip",
+        "Content-Length": buf.length,
+        "Content-Disposition": "attachment; filename=\"b5-stream.zip\"",
+        "Cache-Control": "no-store"
+      });
+      return res.end(buf);
+    }
+
     // --- Static Web Routes (in-memory cached, auto-invalidated by fs.watch) ---
     let relPath = pathname === "/" ? "index.html"
       : pathname === "/remote" ? "remote.html"
