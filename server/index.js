@@ -47,7 +47,7 @@ function computeDirHash(dir) {
   return hash.digest("hex").slice(0, 12);
 }
 
-const BOOT_SERVER_HASH = computeDirHash(SERVER_DIR);
+let bootServerHash = null;
 const NATIVE_APP_BIN = path.join(os.homedir(), "Applications", "B5 Stream.app", "Contents", "MacOS", "B5Stream");
 function getNativeAppBuiltAt() {
   try {
@@ -56,17 +56,34 @@ function getNativeAppBuiltAt() {
     return 0;
   }
 }
+
+let cachedUpdateSnap = null;
+let cachedUpdateSnapAt = 0;
+const UPDATE_SNAP_TTL_MS = 2000;
+
+function invalidateUpdateSnapshot() {
+  cachedUpdateSnap = null;
+  cachedUpdateSnapAt = 0;
+}
+
 function getUpdateSnapshot() {
+  const now = Date.now();
+  if (cachedUpdateSnap && (now - cachedUpdateSnapAt) < UPDATE_SNAP_TTL_MS) {
+    return cachedUpdateSnap;
+  }
   const webHash = computeDirHash(WEB_DIR);
   const serverHash = computeDirHash(SERVER_DIR);
-  return {
+  if (bootServerHash === null) bootServerHash = serverHash;
+  cachedUpdateSnap = {
     version: APP_VERSION,
     webHash,
     serverHash,
-    serverChanged: serverHash !== BOOT_SERVER_HASH,
+    serverChanged: serverHash !== bootServerHash,
     appBuiltAt: getNativeAppBuiltAt(),
-    checkedAt: Date.now()
+    checkedAt: now
   };
+  cachedUpdateSnapAt = now;
+  return cachedUpdateSnap;
 }
 
 fs.mkdirSync(ASSETS_DIR, { recursive: true });
@@ -331,6 +348,37 @@ function safeResolveInside(realRoot, relPath) {
   return realTarget;
 }
 
+const staticWebCache = new Map();
+const MAX_STATIC_CACHE_BYTES = 4 * 1024 * 1024;
+
+function getCachedStaticFile(relPath) {
+  const hit = staticWebCache.get(relPath);
+  if (hit !== undefined) return hit;
+  const filePath = safeResolveInside(WEB_DIR, relPath);
+  if (!filePath) return null;
+  let st;
+  try {
+    st = fs.statSync(filePath);
+  } catch {
+    return null;
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  const contentType = MIME[ext] || "application/octet-stream";
+  const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+  let buf;
+  try {
+    buf = fs.readFileSync(filePath);
+  } catch {
+    return null;
+  }
+  const entry = { buf, contentType, etag };
+  if (buf.length <= MAX_STATIC_CACHE_BYTES) {
+    if (staticWebCache.size >= 128) staticWebCache.clear();
+    staticWebCache.set(relPath, entry);
+  }
+  return entry;
+}
+
 function pipeFileStream(req, res, filePath, opts = undefined) {
   if (req.method === "HEAD") {
     return res.end();
@@ -388,27 +436,35 @@ function serveFileWithRange(req, res, filePath, contentType) {
   return pipeFileStream(req, res, filePath);
 }
 
-function getLanIp() {
-  const nets = os.networkInterfaces();
-  for (const list of Object.values(nets)) {
-    for (const net of list || []) {
-      if (net.family === "IPv4" && !net.internal) return net.address;
-    }
-  }
-  return "127.0.0.1";
-}
+let lanCache = null;
+let lanCacheAt = 0;
+const LAN_CACHE_TTL_MS = 5000;
 
-function getLanAddresses() {
-  const urls = [];
+function getLanInfo() {
+  const now = Date.now();
+  if (lanCache && (now - lanCacheAt) < LAN_CACHE_TTL_MS) return lanCache;
+  let lanIp = "127.0.0.1";
+  const remoteUrls = [];
   const nets = os.networkInterfaces();
   for (const list of Object.values(nets)) {
     for (const net of list || []) {
       if (net.family === "IPv4" && !net.internal) {
-        urls.push(`http://${net.address}:${PORT}/remote`);
+        if (lanIp === "127.0.0.1") lanIp = net.address;
+        remoteUrls.push(`http://${net.address}:${PORT}/remote`);
       }
     }
   }
-  return urls;
+  lanCache = { lanIp, remoteUrls };
+  lanCacheAt = now;
+  return lanCache;
+}
+
+function getLanIp() {
+  return getLanInfo().lanIp;
+}
+
+function getLanAddresses() {
+  return getLanInfo().remoteUrls;
 }
 
 function readJson(req) {
@@ -464,14 +520,14 @@ const server = http.createServer(async (req, res) => {
 
     // --- API Routes ---
     if (pathname === "/api/state" && req.method === "GET") {
-      const lanIp = getLanIp();
+      const { lanIp, remoteUrls } = getLanInfo();
       const lanBase = `http://${lanIp}:${PORT}`;
       const mobileCamBase = httpsEnabled ? `https://${lanIp}:${HTTPS_PORT}` : lanBase;
       return sendJson(res, 200, {
         config: sanitizeConfigForClient(store.config, isLocal),
         state: liveState,
         replay: replayBuf.getStatus(),
-        remoteUrls: getLanAddresses(),
+        remoteUrls,
         mobileCamBase,
         overlayUrl: `${lanBase}/overlay`,
         projectorUrl: `http://localhost:${PORT}/projector`,
@@ -730,21 +786,33 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { dir, files });
     }
 
-    // --- Static Web Routes ---
+    // --- Static Web Routes (in-memory cached, auto-invalidated by fs.watch) ---
     let relPath = pathname === "/" ? "index.html"
       : pathname === "/remote" ? "remote.html"
       : pathname === "/mobile-cam" ? "mobile-cam.html"
       : pathname === "/projector" ? "projector.html"
       : (pathname === "/overlay" || pathname === "/overlay/bible") ? "overlay.html"
       : pathname.replace(/^\/+/, "");
-    const filePath = safeResolveInside(WEB_DIR, relPath);
-    if (!filePath) {
+    const cached = getCachedStaticFile(relPath);
+    if (!cached) {
       res.writeHead(404);
       return res.end("Not found");
     }
-    const ext = path.extname(filePath);
-    res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream", "Cache-Control": "no-store" });
-    return pipeFileStream(req, res, filePath);
+    if (req.headers["if-none-match"] === cached.etag) {
+      res.writeHead(304, {
+        "ETag": cached.etag,
+        "Cache-Control": "no-cache"
+      });
+      return res.end();
+    }
+    res.writeHead(200, {
+      "Content-Type": cached.contentType,
+      "Content-Length": cached.buf.length,
+      "ETag": cached.etag,
+      "Cache-Control": "no-cache"
+    });
+    if (req.method === "HEAD") return res.end();
+    return res.end(cached.buf);
   } catch (err) {
     sendJson(res, err?.statusCode || 500, { error: err?.message || "Server error" });
   }
@@ -857,27 +925,29 @@ function attachUpgrade(srv) {
 
 attachUpgrade(server);
 
-// Optional local HTTPS server for iPhone/Android Mobile Camera WebRTC over Church LAN Wi-Fi
-const tlsCreds = ensureLocalTlsCert(DATA_DIR);
-if (tlsCreds) {
-  try {
-    httpsServer = https.createServer(tlsCreds, (req, res) => server.emit("request", req, res));
-    attachUpgrade(httpsServer);
-    httpsServer.on("error", () => { httpsEnabled = false; });
-    httpsServer.listen(HTTPS_PORT, () => {
-      httpsEnabled = true;
-      console.log(`Mobile Cam HTTPS ready at https://${getLanIp()}:${HTTPS_PORT}/mobile-cam`);
-    });
-  } catch (err) {
-    httpsEnabled = false;
-    console.warn("HTTPS server failed to initialize:", err?.message || err);
-  }
-}
-
 server.listen(PORT, () => {
   console.log(`B5 Stream running at http://localhost:${PORT}`);
-  const remotes = getLanAddresses();
-  if (remotes.length) console.log(`Volunteer Remote: ${remotes[0]}`);
+  setImmediate(() => {
+    // Capture initial server hash + optional HTTPS server after HTTP studio is already listening
+    if (bootServerHash === null) bootServerHash = computeDirHash(SERVER_DIR);
+    const remotes = getLanAddresses();
+    if (remotes.length) console.log(`Volunteer Remote: ${remotes[0]}`);
+    const tlsCreds = ensureLocalTlsCert(DATA_DIR);
+    if (tlsCreds && !shuttingDown) {
+      try {
+        httpsServer = https.createServer(tlsCreds, (req, res) => server.emit("request", req, res));
+        attachUpgrade(httpsServer);
+        httpsServer.on("error", () => { httpsEnabled = false; });
+        httpsServer.listen(HTTPS_PORT, () => {
+          httpsEnabled = true;
+          console.log(`Mobile Cam HTTPS ready at https://${getLanIp()}:${HTTPS_PORT}/mobile-cam`);
+        });
+      } catch (err) {
+        httpsEnabled = false;
+        console.warn("HTTPS server failed to initialize:", err?.message || err);
+      }
+    }
+  });
 });
 
 // Live update watcher — notifies local Studio clients immediately when web/ or server/ files change
@@ -885,9 +955,11 @@ const updateWatchers = [];
 let updateDebounce = null;
 let lastBroadcastSig = "";
 function scheduleUpdateBroadcast(changedFile) {
+  invalidateUpdateSnapshot();
   if (updateDebounce) clearTimeout(updateDebounce);
   updateDebounce = setTimeout(() => {
     updateDebounce = null;
+    invalidateUpdateSnapshot();
     const snap = getUpdateSnapshot();
     const sig = `${snap.webHash}:${snap.serverHash}:${snap.appBuiltAt}`;
     if (sig === lastBroadcastSig) return;
@@ -901,6 +973,7 @@ function scheduleUpdateBroadcast(changedFile) {
 for (const dir of [WEB_DIR, SERVER_DIR]) {
   try {
     const w = fs.watch(dir, (_event, filename) => {
+      if (dir === WEB_DIR) staticWebCache.clear();
       if (!filename || filename.startsWith(".")) return;
       if (!UPDATE_WATCH_EXTS.has(path.extname(String(filename)).toLowerCase())) return;
       scheduleUpdateBroadcast(String(filename));

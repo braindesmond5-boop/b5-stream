@@ -965,7 +965,10 @@
         <section id="sourceCatalogPreview" class="prism-add-preview"></section>
       </div>
       <div class="modal-footer">
-        <span class="field-hint">Click any source to preview · Double-click or click Add to insert into scene</span>
+        <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0">
+          <label for="addSourceNameInput" class="field-hint" style="white-space:nowrap;margin:0">Name:</label>
+          <input id="addSourceNameInput" class="hw-input" style="max-width:240px;height:30px;padding:0 10px;font-size:12px" placeholder="Optional custom source name…" autocomplete="off" />
+        </div>
         <div class="modal-footer-right">
           <button id="cancelAddSourceBtn" class="hw-btn sm">Cancel</button>
           <button id="confirmAddSourceBtn" class="hw-btn sm primary">+ Add to Scene</button>

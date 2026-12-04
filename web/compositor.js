@@ -427,12 +427,12 @@ export class Compositor {
       rec = { front: new Image(), back: new Image(), img: null, width: 0, height: 0, decoding: false, cleared: false };
       this.nativeFrames.set(captureId, rec);
     }
-    if (rec.decoding && (performance.now() - (rec.decodeStartedAt || 0)) < 400) return;
+    if (rec.decoding && (performance.now() - (rec.decodeStartedAt || 0)) < 150) return;
     rec.cleared = false;
     rec.decoding = true;
     rec.decodeStartedAt = performance.now();
     const target = rec.back;
-    target.onload = () => {
+    const commit = () => {
       rec.decoding = false;
       if (rec.cleared) return;
       // Swap front and back buffers
@@ -445,8 +445,15 @@ export class Compositor {
         this.nativeFrames.set("cam:default", rec);
       }
     };
-    target.onerror = () => { rec.decoding = false; };
+    target.onload = null;
+    target.onerror = null;
     target.src = dataUrl;
+    if (typeof target.decode === "function") {
+      target.decode().then(commit, () => { rec.decoding = false; });
+    } else {
+      target.onload = commit;
+      target.onerror = () => { rec.decoding = false; };
+    }
   }
 
   getNativeCameraFrame(deviceId) {

@@ -113,16 +113,41 @@ export function buildFfmpegArgs({
   const safeSampleRate = [44100, 48000].includes(Number(audioSampleRate)) ? Number(audioSampleRate) : 44100;
   const gop = Math.max(15, Math.round(safeFps * Math.max(1, Math.min(10, Number(keyframeSec) || 2))));
   const useVideoToolbox = (encoder === "auto" || encoder === "videotoolbox") && platform === "darwin";
+  const useNvenc = encoder === "nvenc" && platform === "win32";
+  const useQsv = encoder === "qsv" && platform === "win32";
+  const useAmf = encoder === "amf" && platform === "win32";
+
+  const colorAndRate = [
+    "-b:v", `${safeBitrate}k`,
+    "-maxrate", `${safeBitrate}k`,
+    "-bufsize", `${safeBitrate * 2}k`,
+    "-pix_fmt", "yuv420p",
+    "-color_primaries", "bt709",
+    "-color_trc", "bt709",
+    "-colorspace", "bt709",
+    "-fps_mode", "cfr",
+    "-r", String(safeFps),
+    "-g", String(gop)
+  ];
 
   const videoArgs = useVideoToolbox
-    ? ["-c:v", "h264_videotoolbox", "-profile:v", "high", "-allow_sw", "1", "-realtime", "1", "-b:v", `${safeBitrate}k`, "-maxrate", `${safeBitrate}k`, "-bufsize", `${safeBitrate * 2}k`, "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-r", String(safeFps), "-g", String(gop)]
-    : ["-c:v", "libx264", "-profile:v", "high", "-preset", "ultrafast", "-tune", "zerolatency", "-b:v", `${safeBitrate}k`, "-maxrate", `${safeBitrate}k`, "-bufsize", `${safeBitrate * 2}k`, "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-r", String(safeFps), "-g", String(gop), "-keyint_min", String(gop), "-sc_threshold", "0"];
+    ? ["-c:v", "h264_videotoolbox", "-profile:v", "high", "-allow_sw", "1", "-realtime", "1", "-bf", "0", ...colorAndRate]
+    : useNvenc
+      ? ["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ll", "-profile:v", "high", "-bf", "0", ...colorAndRate]
+      : useQsv
+        ? ["-c:v", "h264_qsv", "-preset", "veryfast", "-profile:v", "high", "-bf", "0", ...colorAndRate]
+        : useAmf
+          ? ["-c:v", "h264_amf", "-usage", "ultralowlatency", "-quality", "speed", "-profile:v", "high", "-bf", "0", ...colorAndRate]
+          : ["-c:v", "libx264", "-profile:v", "high", "-preset", "ultrafast", "-tune", "zerolatency", "-bf", "0", ...colorAndRate, "-keyint_min", String(gop), "-sc_threshold", "0"];
 
   const baseArgs = [
     "-hide_banner",
     "-loglevel", "warning",
     "-stats",
-    "-fflags", "+genpts",
+    "-fflags", "+nobuffer+genpts",
+    "-flags", "low_delay",
+    "-probesize", "262144",
+    "-analyzeduration", "250000",
     "-i", "pipe:0",
     ...videoArgs,
     "-c:a", "aac",

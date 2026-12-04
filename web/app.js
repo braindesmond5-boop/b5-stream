@@ -1655,28 +1655,9 @@ async function ensureCameraDevice(deviceId, { preset = "720p30", quiet = false }
     cameraRegistry.delete(key);
   }
 
-  // 1. On native macOS (WKWebView), prefer AVFoundation hardware capture first (like OBS mac-avcapture):
-  //    unlike WebKit getUserMedia <video>, AVFoundation NEVER freezes when the Studio window is covered,
-  //    minimized, or behind a Fullscreen/Windowed Projector!
-  if (nativeBridge.isAvailable()) {
-    const res = await nativeBridge.startCameraCapture({
-      captureId,
-      deviceUID: uid,
-      maxWidth: p.width,
-      fps: Math.min(30, p.fps)
-    });
-    if (res?.ok) {
-      cameraRegistry.set(key, { native: true, captureId, preset });
-      if (uid && uid !== key) cameraRegistry.set(uid, { native: true, captureId, preset });
-      activeCamId = uid || key;
-      LS.set("cam", activeCamId);
-      renderSourcesPanel();
-      if (!quiet) toast(`Camera live: ${res.info || "Connected"}`, "success", 1800);
-      return;
-    }
-  }
-
-  // 2. Browser / fallback: zero-copy GPU WebRTC getUserMedia
+  // 1. Prefer zero-copy GPU WebRTC getUserMedia FIRST (CVPixelBuffer -> IOSurface -> Canvas):
+  //    eliminates 30fps JPEG encode -> Base64 -> XPC IPC -> JPEG decode overhead so head/neck motion
+  //    stays locked at 30fps with minimal CPU & RAM on 4GB/dual-core Macs!
   const rtc = await tryZeroCopyWebRtcCamera(key, p);
   if (rtc) {
     if (nativeBridge.isAvailable()) {
@@ -1696,8 +1677,27 @@ async function ensureCameraDevice(deviceId, { preset = "720p30", quiet = false }
     if (!nativeBridge.isAvailable()) {
       await refreshDevices({ quiet: true, skipPrompt: true });
     }
-    if (!quiet) toast(`Camera live: ${rtc.label || `${p.width}×${p.height}`}`, "success", 1800);
+    if (!quiet) toast(`Camera live (Zero-Copy GPU): ${rtc.label || `${p.width}×${p.height}`}`, "success", 1800);
     return;
+  }
+
+  // 2. Fallback on native macOS: AVFoundation capture for virtual/muxed devices WebKit doesn't expose
+  if (nativeBridge.isAvailable()) {
+    const res = await nativeBridge.startCameraCapture({
+      captureId,
+      deviceUID: uid,
+      maxWidth: Math.min(960, p.width),
+      fps: Math.min(30, p.fps)
+    });
+    if (res?.ok) {
+      cameraRegistry.set(key, { native: true, captureId, preset });
+      if (uid && uid !== key) cameraRegistry.set(uid, { native: true, captureId, preset });
+      activeCamId = uid || key;
+      LS.set("cam", activeCamId);
+      renderSourcesPanel();
+      if (!quiet) toast(`Camera live: ${res.info || "Connected"}`, "success", 1800);
+      return;
+    }
   }
 
   toast("Camera access denied or device busy. Check macOS Privacy → Camera.", "error", 5000);
@@ -1904,8 +1904,10 @@ async function toggleScreenShare() {
 // ==================== PER-SCENE SOURCE MANAGEMENT ====================
 async function addSourceToFocusedScene(type, extraProps = {}) {
   // OBS-style Hardware Source Picker for Capture Devices (unless created programmatically via drop/reuse)
-  if (["camera", "screen", "audio"].includes(type) && !Object.keys(extraProps).length) {
-    hardwarePicker.open(type);
+  const keys = Object.keys(extraProps);
+  const onlyName = keys.length === 0 || (keys.length === 1 && keys[0] === "name");
+  if (["camera", "screen", "audio"].includes(type) && onlyName) {
+    hardwarePicker.open(type, extraProps.name || "");
     return;
   }
   return createSourceDirectly(type, extraProps);
@@ -2468,12 +2470,16 @@ function startMediaRecorder() {
     if (mimeType) opts.mimeType = mimeType;
     const rec = new MediaRecorder(combined, opts);
     recorder = rec;
+    let sentInitChunk = false;
     rec.ondataavailable = (ev) => {
       if (ev.data && ev.data.size > 0 && mediaWs === ws && ws.readyState === 1) {
+        // Bound WebSocket send buffer so RAM never grows unbounded under temporary congestion
+        if (sentInitChunk && ws.bufferedAmount > 2 * 1024 * 1024) return;
+        sentInitChunk = true;
         ws.send(ev.data);
       }
     };
-    rec.start(400);
+    rec.start(100);
   };
 
   ws.onclose = () => {
@@ -3050,7 +3056,8 @@ function renderSourcesPanel() {
         <div class="src-card-body">
           <div class="src-meta">
             <span class="signal-dot ${signalCls}"></span>
-            <span class="src-label">${esc(src.name)}</span>
+            <span class="src-label" data-rename-label="${esc(src.id)}" title="Double-click to rename">${esc(src.name)}</span>
+            <button class="icon-action" data-rename-src="${esc(src.id)}" title="Rename source" style="width:20px;height:20px;margin-left:auto;opacity:0.75">✎</button>
           </div>
           <div class="src-control">${controlHtml}</div>
         </div>
@@ -3067,6 +3074,50 @@ function renderSourcesPanel() {
   if (gridAdd) gridAdd.onclick = () => openAddSourceModal();
 
   renderSourceThumbs();
+
+  function startInlineRenameSource(srcId) {
+    const src = sources.find((x) => x.id === srcId);
+    const labelEl = container.querySelector(`[data-rename-label="${CSS.escape(srcId)}"]`);
+    if (!src || !labelEl) return;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "hw-input";
+    input.value = src.name || "";
+    input.style.cssText = "height:22px;padding:0 6px;font-size:12px;flex:1;min-width:0;";
+    let done = false;
+    const finish = async (save) => {
+      if (done) return;
+      done = true;
+      const nextName = input.value.trim();
+      if (save && nextName && nextName !== src.name) {
+        await patchSource(scene.id, srcId, { name: nextName }, { commitHistory: true });
+      } else {
+        renderSourcesPanel();
+      }
+    };
+    input.onkeydown = (ev) => {
+      ev.stopPropagation();
+      if (ev.key === "Enter") { ev.preventDefault(); finish(true); }
+      else if (ev.key === "Escape") { ev.preventDefault(); finish(false); }
+    };
+    input.onblur = () => finish(true);
+    labelEl.replaceWith(input);
+    input.focus();
+    input.select();
+  }
+
+  container.querySelectorAll("[data-rename-src]").forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      startInlineRenameSource(btn.dataset.renameSrc);
+    };
+  });
+  container.querySelectorAll("[data-rename-label]").forEach((lbl) => {
+    lbl.ondblclick = (e) => {
+      e.stopPropagation();
+      startInlineRenameSource(lbl.dataset.renameLabel);
+    };
+  });
 
   container.querySelectorAll(".source-item").forEach((row) => {
     row.addEventListener("pointerdown", () => {
@@ -4077,11 +4128,12 @@ function getCatalogItemMeta(type) {
 
 async function addSelectedCatalogSource() {
   const type = catalogSelectedType;
+  const customName = ($("addSourceNameInput")?.value || "").trim();
   closeAddSourceModal();
   if (type === "template") {
     const tpl = TEXT_TEMPLATES[catalogSelectedTpl] || TEXT_TEMPLATES["pro-welcome-ivory"];
     const extra = {
-      name: tpl?.label || "Animated Title",
+      name: customName || tpl?.label || "Animated Title",
       templateStyle: catalogSelectedTpl,
       headline: tpl?.sampleHeadline || "Welcome to Church",
       subline: tpl?.sampleSubline || "Sunday Worship Service",
@@ -4097,12 +4149,12 @@ async function addSelectedCatalogSource() {
   if (type === "clock") {
     const clk = CLOCK_STYLES[catalogSelectedClock];
     await createSourceDirectly("clock", {
-      name: clk?.label || "Studio Clock",
+      name: customName || clk?.label || "Studio Clock",
       clockStyle: catalogSelectedClock
     });
     return;
   }
-  addSourceToFocusedScene(type);
+  addSourceToFocusedScene(type, customName ? { name: customName } : {});
 }
 
 function renderCatalogPreviewPane() {
@@ -4383,6 +4435,16 @@ function openAddSourceModal() {
   $("addSourceScenePill").textContent = sc?.name || "Scene 1";
   const search = $("sourceCatalogSearch");
   search.value = "";
+  const nameInp = $("addSourceNameInput");
+  if (nameInp) {
+    nameInp.value = "";
+    nameInp.onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        addSelectedCatalogSource();
+      }
+    };
+  }
   const confirmBtn = $("confirmAddSourceBtn");
   if (confirmBtn) confirmBtn.onclick = () => addSelectedCatalogSource();
   $("addSourceBackdrop").hidden = false;

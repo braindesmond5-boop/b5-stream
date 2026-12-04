@@ -4,6 +4,7 @@
 // capture with thumbnails (like OBS mac-capture), CoreAudio default input discovery, and hot-plug events.
 
 import Cocoa
+import Darwin
 import WebKit
 import AVFoundation
 import CoreMediaIO
@@ -13,7 +14,7 @@ import CoreAudio
 import ImageIO
 import UniformTypeIdentifiers
 
-let appDir = (Bundle.main.object(forInfoDictionaryKey: "StreamDir") as? String) ?? (NSHomeDirectory() + "/Desktop/STREAM")
+let appDir = (Bundle.main.object(forInfoDictionaryKey: "StreamDir") as? String) ?? (NSHomeDirectory() + "/Desktop/B5STREAM")
 let port = (Bundle.main.object(forInfoDictionaryKey: "StreamPort") as? String) ?? "4355"
 let portInt = Int(port) ?? 4355
 let nodeBin = (Bundle.main.object(forInfoDictionaryKey: "NodeBin") as? String) ?? "/usr/local/bin/node"
@@ -47,6 +48,42 @@ private func resolveNodeExecutable() -> String? {
         return path
     }
     return nil
+}
+
+private func isLocalPortListening(_ port: Int) -> Bool {
+    let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+    if fd < 0 { return false }
+    defer { Darwin.close(fd) }
+    var addr = sockaddr_in()
+    addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    addr.sin_family = sa_family_t(AF_INET)
+    addr.sin_port = in_port_t(UInt16(port).bigEndian)
+    addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+    let rc = withUnsafePointer(to: &addr) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+        }
+    }
+    return rc == 0
+}
+
+private func spawnNodeServer() -> (Process?, String?) {
+    guard let execPath = resolveNodeExecutable() else {
+        return (nil, "Node.js runtime not found. Install Node.js or rebuild B5 Stream.app.")
+    }
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: execPath)
+    p.currentDirectoryURL = URL(fileURLWithPath: appDir)
+    p.arguments = ["server/index.js"]
+    var env = ProcessInfo.processInfo.environment
+    env["B5_STREAM_PORT"] = port
+    p.environment = env
+    do {
+        try p.run()
+        return (p, nil)
+    } catch {
+        return (nil, "Failed to start B5 Stream engine: \(error.localizedDescription)")
+    }
 }
 
 // MARK: - Fast Hardware JPEG Encoder
@@ -214,7 +251,7 @@ private final class NativeCameraCapture: NSObject, AVCaptureVideoDataOutputSampl
         self.captureId = captureId
         self.deviceUID = deviceUID
         self.maxWidth = maxWidth
-        self.minFrameInterval = 1.0 / Double(max(10, min(30, fps)))
+        self.minFrameInterval = 1.0 / Double(max(10, min(60, fps)))
         self.outputQueue = DispatchQueue(label: "local.b5stream.cam.\(captureId)", qos: .userInitiated)
         self.onFrame = onFrame
         super.init()
@@ -279,15 +316,16 @@ private final class NativeCameraCapture: NSObject, AVCaptureVideoDataOutputSampl
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         autoreleasepool {
             let now = CFAbsoluteTimeGetCurrent()
-            if inFlight && (now - lastPushTime) < 1.5 { return }
-            if now - lastPushTime < minFrameInterval { return }
+            if inFlight && (now - lastPushTime) < 0.25 { return }
+            // 4ms jitter tolerance prevents 30fps hardware cameras arriving at ~32.5ms from dropping to 15fps
+            if now - lastPushTime < max(0.0, minFrameInterval - 0.004) { return }
             guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
 
             inFlight = true
             lastPushTime = now
 
             let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-            guard let (b64, w, h) = encodeCIImageToBase64JPEG(ciImage, maxWidth: maxWidth, quality: 0.65) else {
+            guard let (b64, w, h) = encodeCIImageToBase64JPEG(ciImage, maxWidth: maxWidth, quality: 0.55) else {
                 inFlight = false
                 return
             }
@@ -529,7 +567,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             options: [.userInitiated, .latencyCritical],
             reason: "Keep live broadcast compositor and projectors animating when occluded"
         )
-        enableVirtualAndMuxedDevices()
+        deviceQueue.async {
+            enableVirtualAndMuxedDevices()
+        }
+        setupMainMenu()
+
         let config = WKWebViewConfiguration()
         config.processPool = sharedProcessPool
         config.websiteDataStore = .default()
@@ -567,14 +609,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
-        web.loadHTMLString("""
-        <html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#000000;color:#f4f4f5;font-family:-apple-system,sans-serif">
-          <div style="text-align:center">
-            <div style="font-size:15px;font-weight:600;letter-spacing:-0.015em">B5 Stream</div>
-            <div style="font-size:11.5px;color:#63636e;margin-top:6px">Starting broadcast engine…</div>
-          </div>
-        </body></html>
-        """, baseURL: nil)
+        if isLocalPortListening(portInt) {
+            loadStudio()
+        } else {
+            web.loadHTMLString("""
+            <html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#000000;color:#f4f4f5;font-family:-apple-system,sans-serif">
+              <div style="text-align:center">
+                <div style="font-size:15px;font-weight:600;letter-spacing:-0.015em">B5 Stream</div>
+                <div style="font-size:11.5px;color:#63636e;margin-top:6px">Starting broadcast engine…</div>
+              </div>
+            </body></html>
+            """, baseURL: nil)
+            startServerThenLoad()
+        }
 
         NotificationCenter.default.addObserver(
             self, selector: #selector(handleDeviceHotPlug),
@@ -588,8 +635,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             self, selector: #selector(handleScreensChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil
         )
-
-        startServerThenLoad()
     }
 
     @objc private func handleScreensChanged() {
@@ -614,6 +659,126 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                 completionHandler: nil
             )
         }
+    }
+
+    // MARK: - Native macOS Menu Bar
+
+    private func triggerStudioMenu(_ action: String) {
+        let escaped = action.replacingOccurrences(of: "'", with: "\\'")
+        let js = "document.querySelector('[data-menu=\"\(escaped)\"]')?.click();"
+        web?.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    @objc private func menuOpenSettings() { triggerStudioMenu("channels") }
+    @objc private func menuCheckUpdates() { triggerStudioMenu("check-updates") }
+    @objc private func menuNewScene() { triggerStudioMenu("add-scene") }
+    @objc private func menuOpenRecordings() { triggerStudioMenu("recordings") }
+    @objc private func menuReloadStudio() { loadStudio() }
+    @objc private func menuRestartEngine() { restartServerAndReload() }
+    @objc private func menuOpenHelp() { triggerStudioMenu("help") }
+    @objc private func menuOpenShortcuts() { triggerStudioMenu("shortcuts") }
+
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        // 1. Application Menu (B5 Stream)
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu(title: "B5 Stream")
+        appMenu.addItem(withTitle: "About B5 Stream", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(NSMenuItem.separator())
+        let settingsItem = NSMenuItem(title: "Stream Keys & Settings…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+        let updatesItem = NSMenuItem(title: "Check for Updates…", action: #selector(menuCheckUpdates), keyEquivalent: "")
+        updatesItem.target = self
+        appMenu.addItem(updatesItem)
+        appMenu.addItem(NSMenuItem.separator())
+        let servicesItem = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+        let servicesMenu = NSMenu(title: "Services")
+        servicesItem.submenu = servicesMenu
+        appMenu.addItem(servicesItem)
+        NSApp.servicesMenu = servicesMenu
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(withTitle: "Hide B5 Stream", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthersItem = appMenu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthersItem.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(withTitle: "Quit B5 Stream", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenuItem.submenu = appMenu
+
+        // 2. File Menu
+        let fileMenuItem = NSMenuItem()
+        mainMenu.addItem(fileMenuItem)
+        let fileMenu = NSMenu(title: "File")
+        let newSceneItem = NSMenuItem(title: "New Scene", action: #selector(menuNewScene), keyEquivalent: "n")
+        newSceneItem.target = self
+        fileMenu.addItem(newSceneItem)
+        let recItem = NSMenuItem(title: "Saved Recordings…", action: #selector(menuOpenRecordings), keyEquivalent: "o")
+        recItem.keyEquivalentModifierMask = [.command, .shift]
+        recItem.target = self
+        fileMenu.addItem(recItem)
+        fileMenu.addItem(NSMenuItem.separator())
+        fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileMenuItem.submenu = fileMenu
+
+        // 3. Edit Menu (standard responder chain so Cmd+C/V/X/A/Z work in all inputs)
+        let editMenuItem = NSMenuItem()
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redoItem = editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redoItem.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(NSMenuItem.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Delete", action: #selector(NSText.delete(_:)), keyEquivalent: "")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+
+        // 4. View Menu
+        let viewMenuItem = NSMenuItem()
+        mainMenu.addItem(viewMenuItem)
+        let viewMenu = NSMenu(title: "View")
+        let reloadItem = NSMenuItem(title: "Reload Studio UI", action: #selector(menuReloadStudio), keyEquivalent: "r")
+        reloadItem.target = self
+        viewMenu.addItem(reloadItem)
+        let restartItem = NSMenuItem(title: "Restart Broadcast Engine", action: #selector(menuRestartEngine), keyEquivalent: "r")
+        restartItem.keyEquivalentModifierMask = [.command, .shift]
+        restartItem.target = self
+        viewMenu.addItem(restartItem)
+        viewMenu.addItem(NSMenuItem.separator())
+        let fullScreenItem = viewMenu.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        fullScreenItem.keyEquivalentModifierMask = [.command, .control]
+        viewMenuItem.submenu = viewMenu
+
+        // 5. Window Menu
+        let windowMenuItem = NSMenuItem()
+        mainMenu.addItem(windowMenuItem)
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowMenu.addItem(NSMenuItem.separator())
+        windowMenu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        windowMenuItem.submenu = windowMenu
+        NSApp.windowsMenu = windowMenu
+
+        // 6. Help Menu
+        let helpMenuItem = NSMenuItem()
+        mainMenu.addItem(helpMenuItem)
+        let helpMenu = NSMenu(title: "Help")
+        let guideItem = NSMenuItem(title: "Pro Setup Guide & Help", action: #selector(menuOpenHelp), keyEquivalent: "?")
+        guideItem.target = self
+        helpMenu.addItem(guideItem)
+        let shortcutsItem = NSMenuItem(title: "Keyboard Shortcuts", action: #selector(menuOpenShortcuts), keyEquivalent: "")
+        shortcutsItem.target = self
+        helpMenu.addItem(shortcutsItem)
+        helpMenuItem.submenu = helpMenu
+        NSApp.helpMenu = helpMenu
+
+        NSApp.mainMenu = mainMenu
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -1326,14 +1491,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func serverIsUp(_ done: @escaping (Bool) -> Void) {
-        var req = URLRequest(url: probeURL, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 0.6)
-        req.httpMethod = "GET"
-        probeSession.dataTask(with: req) { data, resp, _ in
-            let ok = (resp as? HTTPURLResponse)?.statusCode == 200 && (data?.count ?? 0) > 20
+        DispatchQueue.global(qos: .userInitiated).async {
+            let up = isLocalPortListening(portInt)
             DispatchQueue.main.async {
-                done(ok)
+                done(up)
             }
-        }.resume()
+        }
     }
 
     func loadStudio() {
@@ -1384,26 +1547,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                     return
                 }
                 if self.serverProc == nil || !(self.serverProc?.isRunning ?? false) {
-                    guard let execPath = resolveNodeExecutable() else {
-                        self.renderErrorView("Node.js runtime not found. Install Node.js or rebuild B5 Stream.app.")
+                    let (proc, errMsg) = spawnNodeServer()
+                    if let errMsg = errMsg {
+                        self.renderErrorView(errMsg)
                         return
                     }
-                    let p = Process()
-                    p.executableURL = URL(fileURLWithPath: execPath)
-                    p.currentDirectoryURL = URL(fileURLWithPath: appDir)
-                    p.arguments = ["server/index.js"]
-                    var env = ProcessInfo.processInfo.environment
-                    env["B5_STREAM_PORT"] = port
-                    p.environment = env
-                    do {
-                        try p.run()
-                        self.serverProc = p
-                    } catch {
-                        self.renderErrorView("Failed to start B5 Stream engine: \(error.localizedDescription)")
-                        return
-                    }
+                    self.serverProc = proc
                 }
-                self.waitAndLoad(attempts: 80, generation: gen)
+                self.waitAndLoad(attempts: 400, generation: gen)
             }
         }
     }
@@ -1419,7 +1570,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             if up {
                 self.loadStudio()
             } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
                     self.waitAndLoad(attempts: attempts - 1, generation: generation)
                 }
             }
@@ -1427,8 +1578,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 }
 
+// Pre-launch Node server immediately before Cocoa/WebKit/WindowServer init so both boot in parallel!
+var prelaunchedServerProc: Process? = nil
+if !isLocalPortListening(portInt) {
+    let (proc, _) = spawnNodeServer()
+    prelaunchedServerProc = proc
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
+delegate.serverProc = prelaunchedServerProc
 app.delegate = delegate
 app.setActivationPolicy(.regular)
 app.run()

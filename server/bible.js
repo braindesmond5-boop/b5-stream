@@ -80,14 +80,31 @@ export const OFFLINE_VERSES = [
   { reference: "Revelation 21:4", translation: "KJV", text: "And God shall wipe away all tears from their eyes; and there shall be no more death, neither sorrow, nor crying, neither shall there be any more pain: for the former things are passed away." }
 ];
 
+const NORMALIZE_CACHE = new Map();
+const OFFLINE_BY_REF = new Map();
+const OFFLINE_INDEX = OFFLINE_VERSES.map((v) => {
+  const refLower = v.reference.toLowerCase();
+  OFFLINE_BY_REF.set(refLower, Object.freeze({ ...v, source: "offline" }));
+  return { verse: v, refLower, textLower: v.text.toLowerCase() };
+});
+const OFFLINE_SEARCH_CACHE = new Map();
+
 export function normalizeReference(input) {
-  const clean = String(input || "").trim().replace(/\s+/g, " ");
+  const raw = String(input || "");
+  const cached = NORMALIZE_CACHE.get(raw);
+  if (cached !== undefined) return cached;
+  const clean = raw.trim().replace(/\s+/g, " ");
   const m = clean.match(/^([1-3]?\s*[a-zA-Z]+)\s+(\d+)(?::(\d+(?:-\d+)?))?$/);
-  if (!m) return clean;
-  const rawBook = m[1].toLowerCase().replace(/\s+/g, " ").trim();
-  const compactBook = rawBook.replace(/\s+/g, "");
-  const book = BOOK_ALIASES[rawBook] || BOOK_ALIASES[compactBook] || (m[1][0].toUpperCase() + m[1].slice(1));
-  return m[3] ? `${book} ${m[2]}:${m[3]}` : `${book} ${m[2]}`;
+  let out = clean;
+  if (m) {
+    const rawBook = m[1].toLowerCase().replace(/\s+/g, " ").trim();
+    const compactBook = rawBook.replace(/\s+/g, "");
+    const book = BOOK_ALIASES[rawBook] || BOOK_ALIASES[compactBook] || (m[1][0].toUpperCase() + m[1].slice(1));
+    out = m[3] ? `${book} ${m[2]}:${m[3]}` : `${book} ${m[2]}`;
+  }
+  if (NORMALIZE_CACHE.size >= 512) NORMALIZE_CACHE.clear();
+  NORMALIZE_CACHE.set(raw, out);
+  return out;
 }
 
 export class BibleService {
@@ -124,21 +141,32 @@ export class BibleService {
   listOffline(filter = "") {
     const q = String(filter || "").trim().toLowerCase();
     if (!q) return OFFLINE_VERSES;
-    return OFFLINE_VERSES.filter(
-      (v) => v.reference.toLowerCase().includes(q) || v.text.toLowerCase().includes(q)
-    );
+    const cached = OFFLINE_SEARCH_CACHE.get(q);
+    if (cached !== undefined) return cached;
+    const out = [];
+    for (let i = 0; i < OFFLINE_INDEX.length; i++) {
+      const entry = OFFLINE_INDEX[i];
+      if (entry.refLower.includes(q) || entry.textLower.includes(q)) {
+        out.push(entry.verse);
+      }
+    }
+    if (OFFLINE_SEARCH_CACHE.size >= 256) OFFLINE_SEARCH_CACHE.clear();
+    OFFLINE_SEARCH_CACHE.set(q, out);
+    return out;
   }
 
   async lookup(query, translation = "kjv") {
     const norm = normalizeReference(query);
+    const normLower = norm.toLowerCase();
     const trans = String(translation || "kjv").toLowerCase();
-    const cacheKey = `${norm.toLowerCase()}|${trans}`;
 
-    // 1. Exact offline match for KJV
+    // 1. Exact O(1) offline match for KJV
     if (trans === "kjv") {
-      const exact = OFFLINE_VERSES.find((v) => v.reference.toLowerCase() === norm.toLowerCase());
-      if (exact) return { ...exact, source: "offline" };
+      const exact = OFFLINE_BY_REF.get(normLower);
+      if (exact) return { ...exact };
     }
+
+    const cacheKey = `${normLower}|${trans}`;
 
     // 2. Local disk cache
     if (this.cache[cacheKey]) {

@@ -706,7 +706,7 @@ export function createHardwareSourcePicker({
   };
 
   return {
-    async open(sourceKind) {
+    async open(sourceKind, initialName = "") {
       kind = sourceKind;
       tab = "new";
       draftExistingRef = null;
@@ -721,7 +721,8 @@ export function createHardwareSourcePicker({
         screen: "Add Display or Window Capture",
         audio: "Add Audio Input Capture"
       };
-      draftName = kind === "camera" ? "Camera" : kind === "screen" ? "Screen Capture" : "Audio Input";
+      const trimmedInit = String(initialName || "").trim();
+      draftName = trimmedInit || (kind === "camera" ? "Camera" : kind === "screen" ? "Screen Capture" : "Audio Input");
       titleEl.textContent = titles[kind] || "Add Source";
 
       const existingCount = getReusableSources(kind).length;

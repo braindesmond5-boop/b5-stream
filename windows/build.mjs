@@ -57,11 +57,28 @@ async function main() {
     "/nologo", "/target:winexe", "/platform:anycpu", "/optimize+",
     `/out:${outExe}`,
     ...(fs.existsSync(icoPath) ? [`/win32icon:${icoPath}`] : []),
-    "/r:System.dll", "/r:System.Drawing.dll", "/r:System.Windows.Forms.dll",
+    "/r:System.dll", "/r:System.Core.dll", "/r:System.Drawing.dll", "/r:System.Windows.Forms.dll",
     `/r:${path.join(binDir, "Microsoft.Web.WebView2.Core.dll")}`,
     `/r:${path.join(binDir, "Microsoft.Web.WebView2.WinForms.dll")}`,
     path.join(winDir, "B5Stream.cs")
   ], { stdio: "inherit" });
+
+  // Create Start Menu & Desktop shortcuts so B5 Stream appears like a native installed Windows app
+  try {
+    const startMenu = path.win32.join(process.env.APPDATA || "", "Microsoft", "Windows", "Start Menu", "Programs", "B5 Stream.lnk");
+    const desktop = path.win32.join(process.env.USERPROFILE || "", "Desktop", "B5 Stream.lnk");
+    const targets = [startMenu, desktop].filter((p) => p && !p.startsWith("\\"));
+    const ps = targets.map((lnk) => {
+      const safeLnk = lnk.replace(/'/g, "''");
+      const safeExe = outExe.replace(/'/g, "''");
+      const safeDir = binDir.replace(/'/g, "''");
+      const safeIco = icoPath.replace(/'/g, "''");
+      return `$s=$ws.CreateShortcut('${safeLnk}');$s.TargetPath='${safeExe}';$s.WorkingDirectory='${safeDir}';$s.Description='B5 Stream — Broadcast Studio';if(Test-Path '${safeIco}'){$s.IconLocation='${safeIco}'};$s.Save();`;
+    }).join(" ");
+    if (ps) {
+      execFileSync("powershell", ["-NoProfile", "-Command", `$ws=New-Object -ComObject WScript.Shell; ${ps}`], { stdio: "ignore" });
+    }
+  } catch { /* shortcuts are best-effort */ }
 
   console.log(`Built ${outExe}`);
 }
