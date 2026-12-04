@@ -14,7 +14,23 @@ Ultra-lightweight, native church live streaming studio for **macOS** and **Windo
 
 ---
 
-## Install on Windows (One-Line Command)
+## Quick Run Anywhere (Windows & macOS)
+
+Requires **Node.js 20+**:
+
+```bash
+npx b5-stream
+```
+
+Or build & launch the native desktop app (`B5Stream.exe` on Windows / `B5 Stream.app` on macOS):
+
+```bash
+npx b5-stream --desktop
+```
+
+---
+
+## Install on Windows (One-Line PowerShell Command)
 
 Open **PowerShell** on Windows 10/11 and run:
 

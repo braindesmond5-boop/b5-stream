@@ -1,9 +1,34 @@
 {
   "name": "b5-stream",
   "version": "0.1.0",
-  "private": true,
   "description": "B5 Stream — Lightweight cross-platform church live streaming studio with built-in Bible quotations, hardware encoding, and mobile volunteer remote.",
+  "license": "MIT",
   "type": "module",
+  "bin": {
+    "b5-stream": "bin/b5-stream.js"
+  },
+  "files": [
+    "bin/",
+    "server/",
+    "web/",
+    "mac/",
+    "windows/",
+    "README.md"
+  ],
+  "keywords": [
+    "church",
+    "livestream",
+    "streaming",
+    "rtmp",
+    "ffmpeg",
+    "bible",
+    "broadcast",
+    "obs"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/braindesmond5-boop/b5-stream.git"
+  },
   "engines": {
     "node": ">=20"
   },

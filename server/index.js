@@ -19,7 +19,9 @@ import { keepAwake } from "./awake.js";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WEB_DIR = fs.realpathSync(path.join(ROOT, "web"));
 const SERVER_DIR = fs.realpathSync(path.join(ROOT, "server"));
-const DATA_DIR = path.join(ROOT, "data");
+const DATA_DIR = process.env.B5_STREAM_DATA_DIR
+  ? path.resolve(process.env.B5_STREAM_DATA_DIR)
+  : path.join(ROOT, "data");
 const ASSETS_DIR = path.join(DATA_DIR, "assets");
 const PORT = Number(process.env.B5_STREAM_PORT || 4355);
 const HTTPS_PORT = Number(process.env.B5_STREAM_HTTPS_PORT || (PORT + 1));
