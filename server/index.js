@@ -771,6 +771,94 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, getUpdateSnapshot());
     }
 
+    if (pathname === "/api/updates/remote" && req.method === "GET") {
+      if (!requireLocalAdmin()) return;
+      const shaFile = path.join(DATA_DIR, "installed-sha.txt");
+      let localSha = "";
+      try {
+        if (fs.existsSync(shaFile)) localSha = fs.readFileSync(shaFile, "utf8").trim();
+      } catch { /* ignore */ }
+      if (!localSha && fs.existsSync(path.join(ROOT, ".git"))) {
+        try {
+          const head = fs.readFileSync(path.join(ROOT, ".git", "HEAD"), "utf8").trim();
+          if (head.startsWith("ref:")) {
+            const refPath = path.join(ROOT, ".git", head.slice(4).trim());
+            if (fs.existsSync(refPath)) localSha = fs.readFileSync(refPath, "utf8").trim();
+          } else {
+            localSha = head;
+          }
+        } catch { /* ignore */ }
+      }
+      try {
+        const ghRes = await fetch("https://api.github.com/repos/braindesmond5-boop/b5-stream/commits/main", {
+          headers: { "Accept": "application/vnd.github+json", "User-Agent": "B5-Stream" },
+          signal: AbortSignal.timeout(5000)
+        });
+        if (!ghRes.ok) {
+          return sendJson(res, 200, { ok: false, error: `GitHub returned HTTP ${ghRes.status}` });
+        }
+        const commit = await ghRes.json();
+        const latestSha = String(commit?.sha || "").trim();
+        const latestMessage = String(commit?.commit?.message || "").split("\n")[0].trim();
+        const updateAvailable = Boolean(latestSha && (!localSha || localSha !== latestSha));
+        return sendJson(res, 200, {
+          ok: true,
+          localSha: localSha.slice(0, 7),
+          latestSha: latestSha.slice(0, 7),
+          latestFullSha: latestSha,
+          latestMessage,
+          updateAvailable,
+          platform: process.platform
+        });
+      } catch (err) {
+        return sendJson(res, 200, { ok: false, error: err?.message || "Offline" });
+      }
+    }
+
+    if (pathname === "/api/updates/apply-remote" && req.method === "POST") {
+      if (!requireLocalAdmin()) return;
+      if (process.platform === "win32") {
+        // Launch detached PowerShell updater so it can stop B5Stream.exe, replace files, rebuild, and relaunch
+        const psCmd = "Start-Sleep -Seconds 1; [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm 'https://raw.githubusercontent.com/braindesmond5-boop/b5-stream/main/windows/install.ps1' | iex";
+        const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", psCmd], {
+          detached: true,
+          stdio: "ignore"
+        });
+        child.on("error", () => {});
+        child.unref();
+        return sendJson(res, 200, {
+          ok: true,
+          mode: "windows-installer",
+          message: "Updating B5 Stream from GitHub… the app will close and reopen automatically."
+        });
+      }
+      if (process.platform === "darwin" && fs.existsSync(path.join(ROOT, ".git"))) {
+        try {
+          await new Promise((resolve, reject) => {
+            const p = spawn("git", ["pull", "--ff-only", "origin", "main"], { cwd: ROOT, stdio: "ignore" });
+            p.on("error", reject);
+            p.on("close", (code) => code === 0 ? resolve() : reject(new Error(`git pull failed (${code})`)));
+          });
+          await new Promise((resolve, reject) => {
+            const b = spawn("bash", ["mac/build.sh"], { cwd: ROOT, stdio: "ignore" });
+            b.on("error", reject);
+            b.on("close", (code) => code === 0 ? resolve() : reject(new Error(`mac/build.sh failed (${code})`)));
+          });
+          invalidateUpdateSnapshot();
+          staticWebCache.clear();
+          return sendJson(res, 200, {
+            ok: true,
+            mode: "mac-rebuilt",
+            relaunchRecommended: true,
+            message: "Updated & rebuilt B5 Stream.app. Relaunching…"
+          });
+        } catch (err) {
+          return sendJson(res, 500, { error: err?.message || "macOS update failed" });
+        }
+      }
+      return sendJson(res, 400, { error: "Auto-update is supported on Windows and git-cloned macOS installs." });
+    }
+
     if (pathname === "/api/recordings" && req.method === "GET") {
       if (!requireLocalAdmin()) return;
       const dir = validateRecordingsDir(store.config.recordingsDir);

@@ -46,6 +46,14 @@ try {
         $sourceDir = $topDir.FullName
     }
 
+    # Stop any running B5Stream instance so files are unlocked during self-update
+    $running = Get-Process -Name "B5Stream" -ErrorAction SilentlyContinue
+    if ($running) {
+        Write-Host "Stopping running B5 Stream..." -ForegroundColor Yellow
+        $running | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 900
+    }
+
     $dataBackup = $null
     $existingData = Join-Path $InstallDir "data"
     if (Test-Path $existingData) {
@@ -59,9 +67,17 @@ try {
     New-Item -ItemType Directory -Path (Split-Path $InstallDir -Parent) -Force | Out-Null
     Move-Item -Path $sourceDir -Destination $InstallDir
 
+    $dataDir = Join-Path $InstallDir "data"
     if ($dataBackup -and (Test-Path $dataBackup)) {
-        Copy-Item -Path $dataBackup -Destination (Join-Path $InstallDir "data") -Recurse -Force
+        Copy-Item -Path $dataBackup -Destination $dataDir -Recurse -Force
     }
+    New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+    try {
+        $gh = Invoke-RestMethod -Uri "https://api.github.com/repos/braindesmond5-boop/b5-stream/commits/main" -Headers @{ "User-Agent" = "B5-Stream" } -TimeoutSec 5
+        if ($gh -and $gh.sha) {
+            [System.IO.File]::WriteAllText((Join-Path $dataDir "installed-sha.txt"), $gh.sha.Trim())
+        }
+    } catch { }
 
     Push-Location $InstallDir
     try {

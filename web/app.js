@@ -1091,13 +1091,17 @@ function handleUpdateSnapshot(snap, { silent = false } = {}) {
 
 async function checkForUpdates() {
   try {
-    const res = await fetch("/api/updates", { cache: "no-store" });
+    const [res, remoteRes] = await Promise.all([
+      fetch("/api/updates", { cache: "no-store" }),
+      fetch("/api/updates/remote", { cache: "no-store" }).catch(() => null)
+    ]);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const snap = await res.json();
+    const remote = remoteRes && remoteRes.ok ? await remoteRes.json().catch(() => null) : null;
     const nativeChanged = isNativeAppNewer(snap);
-    const hasUpdate = (loadedWebHash !== null && snap.webHash !== loadedWebHash) || Boolean(snap.serverChanged) || nativeChanged;
+    const hasLocalUpdate = (loadedWebHash !== null && snap.webHash !== loadedWebHash) || Boolean(snap.serverChanged) || nativeChanged;
     handleUpdateSnapshot(snap, { silent: true });
-    if (hasUpdate) {
+    if (hasLocalUpdate) {
       const msg = nativeChanged
         ? "A new B5 Stream.app native build is ready. Relaunch the app now?"
         : (snap.serverChanged
@@ -1106,9 +1110,33 @@ async function checkForUpdates() {
       if (confirm(msg)) {
         applyStudioUpdate({ restartServer: Boolean(snap.serverChanged), relaunchApp: nativeChanged });
       }
-    } else {
-      toast(`B5 Stream v${snap.version || "0.1.0"} is up to date`, "success", 3200);
+      return;
     }
+    if (remote?.ok && remote.updateAvailable) {
+      const summary = remote.latestMessage ? `\n\nLatest change: "${remote.latestMessage}" (${remote.latestSha})` : "";
+      const ok = confirm(`A new B5 Stream update is available on GitHub.${summary}\n\nDownload and install now? Your saved scenes, stream keys, and settings will be preserved.`);
+      if (ok) {
+        if (state?.streaming || state?.recording) {
+          if (!confirm("You are currently live or recording. Updating will stop the session. Continue?")) return;
+        }
+        toast("Downloading & installing update from GitHub…", "info", 8000);
+        const applyRes = await fetch("/api/updates/apply-remote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}"
+        });
+        const applyData = await applyRes.json().catch(() => ({}));
+        if (!applyRes.ok || !applyData.ok) {
+          throw new Error(applyData.error || `HTTP ${applyRes.status}`);
+        }
+        toast(applyData.message || "Update started…", "success", 6000);
+        if (applyData.relaunchRecommended) {
+          applyStudioUpdate({ restartServer: true, relaunchApp: true });
+        }
+      }
+      return;
+    }
+    toast(`B5 Stream v${snap.version || "0.1.0"} is up to date`, "success", 3200);
   } catch (err) {
     toast(`Could not check for updates: ${err?.message || "engine offline"}`, "error", 4000);
   }
