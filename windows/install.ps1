@@ -1,18 +1,14 @@
-﻿# B5 Stream one-line Windows installer & updater
-# Usage in PowerShell:
-#   irm https://raw.githubusercontent.com/braindesmond5-boop/b5-stream/main/windows/install.ps1 | iex
-
 $ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $RepoZip = "https://github.com/braindesmond5-boop/b5-stream/archive/refs/heads/main.zip"
 $InstallDir = Join-Path $env:LOCALAPPDATA "B5Stream\app"
 $TempDir = Join-Path $env:TEMP ("b5stream-install-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
 
 Write-Host ""
-Write-Host "  B5 Stream — Windows Installer" -ForegroundColor Cyan
+Write-Host "  B5 Stream - Windows Installer" -ForegroundColor Cyan
 Write-Host "  =============================" -ForegroundColor DarkGray
 
-# 1. Ensure Node.js 20+ is available
 $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
 if (-not $nodeCmd) {
     Write-Host "Node.js not found. Attempting install via winget..." -ForegroundColor Yellow
@@ -50,7 +46,6 @@ try {
         $sourceDir = $topDir.FullName
     }
 
-    # Preserve existing user data/ folder on upgrades
     $dataBackup = $null
     $existingData = Join-Path $InstallDir "data"
     if (Test-Path $existingData) {
@@ -70,13 +65,16 @@ try {
 
     Push-Location $InstallDir
     try {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
         Write-Host "Installing dependencies..." -ForegroundColor Cyan
-        & npm install --omit=dev --no-audit --no-fund
+        & npm.cmd install --omit=dev --no-audit --no-fund
         if ($LASTEXITCODE -ne 0) { throw "npm install failed." }
 
         Write-Host "Building native B5Stream.exe..." -ForegroundColor Cyan
-        & npm run build:win
+        & npm.cmd run build:win
         if ($LASTEXITCODE -ne 0) { throw "build:win failed." }
+        $ErrorActionPreference = $prevEap
     } finally {
         Pop-Location
     }
@@ -84,7 +82,7 @@ try {
     $exe = Join-Path $InstallDir "windows\bin\B5Stream.exe"
     Write-Host ""
     Write-Host "B5 Stream installed successfully!" -ForegroundColor Green
-    Write-Host "Shortcut added to Desktop & Start Menu." -ForegroundColor DarkGray
+    Write-Host "Shortcut added to Desktop and Start Menu." -ForegroundColor DarkGray
     Write-Host "Launching B5 Stream..." -ForegroundColor Cyan
     if (Test-Path $exe) {
         Start-Process -FilePath $exe
